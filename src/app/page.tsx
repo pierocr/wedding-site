@@ -7,9 +7,7 @@ import dynamic from "next/dynamic";
 import {
   Calendar,
   Camera,
-  CalendarPlus,
   Clock,
-  Download,
   Gift,
   Mail,
   Heart,
@@ -173,20 +171,6 @@ function currencyCLP(n: number) {
     maximumFractionDigits: 0,
   });
 }
-
-const ceremonyGoogleCalendarUrl = () => {
-  const date = WEDDING_DATE_ISO.replaceAll("-", "");
-  const params = new URLSearchParams({
-    action: "TEMPLATE",
-    text: "Ceremonia — Piero & Debby",
-    dates: `${date}T${CEREMONY.timeIso.replaceAll(":", "")}/${date}T${CEREMONY.endTimeIso.replaceAll(":", "")}`,
-    ctz: "America/Santiago",
-    location: `${CEREMONY.venue}, ${CEREMONY.venueAddress}`,
-    details: "Acompáñanos a celebrar la boda de Piero & Debby.",
-  });
-
-  return `https://calendar.google.com/calendar/render?${params.toString()}`;
-};
 
 const Section = ({
   id,
@@ -673,9 +657,7 @@ const HERO_IMAGES = ["/hero/1.webp"];
 
 // === HERO (versión centrada, sin solaparse y sin altura excesiva en desktop) ===
 const Hero = ({ onNavigate }: { onNavigate: (event: React.MouseEvent<HTMLAnchorElement>, href: string) => void }) => {
-  const { days, hours, minutes, seconds } = useCountdown(COUNTDOWN_TARGET_ISO);
   const [idx, setIdx] = React.useState(0);
-  const [calendarOpen, setCalendarOpen] = React.useState(false);
 
   React.useEffect(() => {
     const t = setInterval(
@@ -685,27 +667,10 @@ const Hero = ({ onNavigate }: { onNavigate: (event: React.MouseEvent<HTMLAnchorE
     return () => clearInterval(t);
   }, []);
 
-  // Evita hydration mismatch del contador
-  const [hydrated, setHydrated] = React.useState(false);
-  React.useEffect(() => setHydrated(true), []);
-  const TimerChip = ({ v, l }: { v: number; l: string }) => (
-    <div className="flex items-baseline gap-1 rounded-2xl border border-white/20 bg-white/70 px-[clamp(8px,0.9vw,12px)] py-[clamp(5px,0.7vw,7px)] shadow-sm">
-      <div
-        className="tabular-nums font-extrabold leading-none tracking-tight text-[clamp(16px,2.1vw,20px)] text-black"
-        suppressHydrationWarning
-      >
-        {hydrated ? v : "--"}
-      </div>
-      <div className="text-[clamp(9px,1.3vw,10px)] font-semibold text-black/85">
-        {l}
-      </div>
-    </div>
-  );
-
   const giftButton = (
     <Button
       asChild
-      className="h-12 w-full max-w-56 rounded-xl bg-[#315640] px-5 font-bold text-white shadow-[0_12px_30px_rgba(31,74,56,0.35)] hover:bg-[#284835] sm:w-auto sm:min-w-[clamp(13rem,24vw,15rem)] sm:max-w-none"
+      className="h-12 w-full rounded-xl bg-[#315640] px-5 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(20,35,25,0.22)] hover:bg-[#284835]"
     >
       <a
         href="#regalo"
@@ -750,7 +715,6 @@ const Hero = ({ onNavigate }: { onNavigate: (event: React.MouseEvent<HTMLAnchorE
       <motion.div
         className="relative z-20 mx-auto max-w-7xl px-4
                    pt-[clamp(28px,6vh,80px)]
-                   pb-[clamp(14px,3.5vh,36px)]
                    text-white"
         initial="hidden"
         whileInView="show"
@@ -780,127 +744,38 @@ const Hero = ({ onNavigate }: { onNavigate: (event: React.MouseEvent<HTMLAnchorE
         </motion.h1>
 
         <motion.p
-          className="mx-auto mt-3 max-w-3xl text-center text-white/95 leading-snug text-[clamp(13px,1.8vw,17px)]"
+          className="mx-auto mt-4 max-w-md text-center text-[clamp(14px,1.5vw,17px)] leading-relaxed text-white/95 [text-shadow:0_1px_8px_rgba(0,0,0,0.5)]"
           variants={REVEAL_UP}
         >
-          ¡Nos casamos! Acompáñanos a celebrar este día especial.
+          Gracias por ser parte de nuestra historia.
         </motion.p>
       </motion.div>
 
-      {/* DOCK EN-FLUJO (contador + fecha + botones) */}
+      {/* Botones principales */}
       <motion.div
-        className="relative z-30 mx-auto w-[min(100%,60rem)] px-4 mb-[clamp(12px,2vh,20px)]"
+        className="relative z-30 mx-auto w-full max-w-[31rem] px-6 pb-7 pt-6 sm:pb-10 sm:pt-7"
         initial="hidden"
         whileInView="show"
         viewport={{ once: true, amount: 0.5 }}
         variants={REVEAL_UP}
       >
-        <div className="rounded-2xl border border-transparent bg-transparent">
-          <LockedOverlay
-            isLocked={!FEATURE_FLAGS.eventDetailsVisible}
-            title="Próximamente"
-            description="La fecha y hora exactas se revelarán pronto"
-          >
-            <div className="flex flex-wrap items-center justify-center gap-[clamp(8px,1vw,12px)] p-[clamp(8px,1.2vw,12px)]">
-              {/* Contador */}
-              <div className="flex flex-wrap items-center justify-center gap-[clamp(6px,0.9vw,10px)]">
-                <TimerChip v={days} l="D" />
-                <TimerChip v={hours} l="H" />
-                <TimerChip v={minutes} l="M" />
-                <TimerChip v={seconds} l="S" />
-              </div>
-
-              {/* Separador fino */}
-              <div className="hidden md:block md:h-6 md:w-px bg-white/20 mx-1 md:mx-2" />
-
-              {/* Fecha */}
-              <Dialog open={calendarOpen} onOpenChange={setCalendarOpen}>
-                <DialogTrigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-2 rounded-2xl border border-white/20 bg-white/70 px-3 py-2 text-[clamp(11px,1.5vw,13px)] text-black transition hover:bg-white/90 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-transparent"
-                    aria-label={`Agregar la ceremonia del ${CEREMONY.datePretty} al calendario`}
-                    title="Agregar al calendario"
-                    onClick={() =>
-                      trackEvent("calendar_click", {
-                        calendar: "modal",
-                        event: "ceremony",
-                        location: "hero",
-                      })
-                    }
-                  >
-                    <Calendar className="h-4 w-4" />
-                    {CEREMONY.datePretty}
-                  </button>
-                </DialogTrigger>
-                <DialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl border-border/70 p-5 sm:p-6">
-                  <DialogHeader className="text-left">
-                    <DialogTitle>Agregar al calendario</DialogTitle>
-                    <DialogDescription>
-                      Ceremonia · {CEREMONY.datePretty} · {CEREMONY.timePretty}
-                    </DialogDescription>
-                  </DialogHeader>
-                  <p className="text-sm leading-relaxed text-foreground/80">
-                    {CEREMONY.venue}, {CEREMONY.venueAddress}
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <Button asChild className="h-11 rounded-xl">
-                      <a
-                        href={ceremonyGoogleCalendarUrl()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() =>
-                          trackEvent("calendar_click", {
-                            calendar: "google",
-                            event: "ceremony",
-                            location: "hero_modal",
-                          })
-                        }
-                      >
-                        <CalendarPlus className="h-4 w-4" />
-                        Google Calendar
-                      </a>
-                    </Button>
-                    <Button
-                      asChild
-                      variant="outline"
-                      className="h-11 rounded-xl"
-                    >
-                      {/* Descarga un archivo .ics; no debe ser navegación del cliente. */}
-                      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-                      <a
-                        href="/api/calendar/ceremony"
-                        onClick={() =>
-                          trackEvent("calendar_click", {
-                            calendar: "apple",
-                            event: "ceremony",
-                            location: "hero_modal",
-                          })
-                        }
-                      >
-                        <Download className="h-4 w-4" />
-                        Apple / Outlook
-                      </a>
-                    </Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
-
-              {/* Botones */}
-              <div className="mt-[clamp(4px,0.8vw,8px)] flex w-full flex-col items-center justify-center gap-2 sm:flex-row sm:gap-3">
-                {giftButton}
-              </div>
-            </div>
-          </LockedOverlay>
-          <div className="flex justify-center px-3 pb-3">
-            <Link
-              href="/fotos"
-              className="group inline-flex min-h-12 w-full max-w-56 items-center justify-center gap-2 rounded-xl border border-white/70 bg-[#f8f6f0] px-3 py-3 text-center text-sm font-bold text-[#315640] shadow-[0_12px_30px_rgba(20,35,25,0.24)] transition hover:bg-white hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:w-auto sm:min-w-[clamp(13rem,24vw,15rem)] sm:max-w-none"
+        <div className="mx-auto flex max-w-64 flex-col gap-2.5 sm:max-w-none sm:flex-row sm:gap-3">
+          <div className="w-full sm:flex-1">
+            <LockedOverlay
+              isLocked={!FEATURE_FLAGS.eventDetailsVisible}
+              title="Próximamente"
+              description="La fecha y hora exactas se revelarán pronto"
             >
-              <Camera className="h-4 w-4 shrink-0 transition-transform group-hover:-rotate-6" aria-hidden="true" />
-              Sube tus fotos y videos
-            </Link>
+              {giftButton}
+            </LockedOverlay>
           </div>
+          <Link
+            href="/fotos"
+            className="group inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/70 bg-[#f8f6f0] px-4 py-3 text-center text-sm font-semibold text-[#315640] shadow-[0_8px_24px_rgba(20,35,25,0.22)] transition hover:bg-white hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:flex-1"
+          >
+            <Camera className="h-4 w-4 shrink-0 transition-transform group-hover:-rotate-6" aria-hidden="true" />
+            Sube tus fotos y videos
+          </Link>
         </div>
       </motion.div>
     </section>
