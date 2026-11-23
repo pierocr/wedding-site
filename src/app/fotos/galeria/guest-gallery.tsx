@@ -5,7 +5,7 @@ import { GuestVideos } from "./guest-videos";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Camera, ChevronLeft, ChevronRight, Heart, Images, Minus, Plus, RefreshCw, X } from "lucide-react";
 
-type Photo = { id: string; url: string; createdAt: string };
+type Photo = { id: string; url: string; createdAt: string; guestName: string | null };
 type PhotoPage = { photos: Photo[]; hasMore: boolean };
 type ViewTransform = { scale: number; x: number; y: number };
 type TouchGesture =
@@ -27,6 +27,7 @@ function PhotoTile({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
 
 export function GuestGallery() {
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [counts, setCounts] = useState<{ photos: number; videos: number; galleryPhotos: number } | null>(null);
   const [pages, setPages] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -59,7 +60,7 @@ export function GuestGallery() {
       if (refreshUrls) lastUrlRefresh.current = Date.now();
       setPhotos(previous => {
         const old = new Map(previous.map(photo => [photo.id, photo]));
-        return fresh.map(photo => !refreshUrls && old.has(photo.id) ? old.get(photo.id)! : photo);
+        return fresh.map(photo => !refreshUrls && old.has(photo.id) ? { ...photo, url: old.get(photo.id)!.url } : photo);
       });
       if (pendingAdvance.current && pageCount >= pendingAdvance.current.pageCount) {
         const pending = pendingAdvance.current;
@@ -85,6 +86,23 @@ export function GuestGallery() {
     document.addEventListener("visibilitychange", onVisible);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); ++sequenceRef.current; };
   }, [load, pages]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const response = await fetch("/api/fotos/conteo", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) return;
+        const data = await response.json() as { photos: number; videos: number; galleryPhotos: number };
+        if (!controller.signal.aborted) setCounts(data);
+      } catch { /* Keep the last successful count until the next refresh. */ }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 10000);
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, []);
 
   const updateView = useCallback((scale: number, x = 0, y = 0) => {
     const nextScale = Math.min(4, Math.max(1, scale));
@@ -141,11 +159,11 @@ export function GuestGallery() {
         <div><p className="hidden text-[10px] font-bold uppercase tracking-[.2em] text-[#9a795d] sm:block">Piero & Debby · 21 de noviembre</p><h1 className="!font-serif text-[clamp(1.9rem,7vw,2.5rem)] font-normal leading-tight tracking-[-.04em] sm:mt-4 sm:text-[clamp(2.8rem,6vw,5rem)] sm:leading-none">Un día, <span className="italic text-[#81927c]">mil recuerdos.</span></h1><p className="hidden mt-4 text-sm leading-6 text-[#718072] sm:block">Nuestro día, visto a través de tus ojos.</p></div>
         <Link href="/fotos" className="hidden h-12 shrink-0 items-center justify-center gap-2 self-start rounded-xl bg-[#365741] px-5 text-sm font-semibold text-white transition hover:bg-[#284632] sm:inline-flex"><Camera size={17} /> Compartir mis fotos <ArrowUpRight size={15} /></Link>
       </div>
-      <div className="flex items-center justify-between gap-3 py-4 sm:gap-4 sm:py-6"><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#788b7a]">Los recuerdos de todos</p><span className="inline-flex items-center gap-2 text-xs text-[#7f9180]"><span className="h-2 w-2 rounded-full bg-[#81a584]" /> Se actualiza automáticamente</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-4 sm:gap-x-4 sm:py-6"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#788b7a]">Los recuerdos de todos</p>{counts && <p className="mt-1 text-xs text-[#718072]" aria-live="polite">{counts.photos.toLocaleString("es-CL")} {counts.photos === 1 ? "foto" : "fotos"} · {counts.videos.toLocaleString("es-CL")} {counts.videos === 1 ? "video" : "videos"}</p>}</div><span className="inline-flex items-center gap-2 text-xs text-[#7f9180]"><span className="h-2 w-2 rounded-full bg-[#81a584]" /> Se actualiza automáticamente</span></div>
       {error && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f4ece2] p-4 text-sm text-[#7d6249]"><span>{error}</span><button type="button" onClick={() => void load(pages)} className="inline-flex items-center gap-2 font-semibold"><RefreshCw size={15} /> Reintentar</button></div>}
       {loading ? <div className="py-20 text-center text-sm text-[#879588]">Cargando recuerdos...</div> : photos.length === 0 && !error ? <div className="rounded-2xl border border-dashed border-[#cbd9c8] bg-white/60 px-6 py-20 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3ea] text-[#78917a]"><Images size={25} /></span><h2 className="mt-5 !font-serif text-2xl font-normal">Aquí empieza nuestro álbum</h2><p className="mt-2 text-sm text-[#829083]">Las fotos que compartan aparecerán aquí; los videos se muestran más abajo.</p><Link href="/fotos" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#365741] underline underline-offset-4">Compartir la primera foto <ArrowUpRight size={14} /></Link></div> : <div className="columns-3 gap-2 sm:gap-4">{photos.map(photo => <PhotoTile key={photo.id} photo={photo} onOpen={() => setSelected(photo.id)} />)}</div>}
-      {hasMore && <div className="mt-8 text-center"><button type="button" disabled={loadingMore} onClick={() => { setLoadingMore(true); setPages(value => value + 1); }} className="rounded-xl border border-[#c9d5c7] px-6 py-3 text-sm font-semibold text-[#365741] hover:bg-white disabled:opacity-50">{loadingMore ? "Cargando..." : "Ver más recuerdos"}</button></div>}
-      <GuestVideos />
+      {!loading && photos.length > 0 && <div className="mt-8 text-center"><p className="mb-3 text-xs text-[#718072]" aria-live="polite">{photos.length.toLocaleString("es-CL")} {photos.length === 1 ? "foto mostrada" : "fotos mostradas"} · {!hasMore ? "0 por mostrar" : counts && counts.galleryPhotos > photos.length ? `${(counts.galleryPhotos - photos.length).toLocaleString("es-CL")} por mostrar` : "quedan más por mostrar"}</p>{hasMore && <button type="button" disabled={loadingMore} onClick={() => { setLoadingMore(true); setPages(value => value + 1); }} className="rounded-xl border border-[#c9d5c7] px-6 py-3 text-sm font-semibold text-[#365741] hover:bg-white disabled:opacity-50">{loadingMore ? "Cargando..." : "Ver más recuerdos"}</button>}</div>}
+      <GuestVideos totalVideos={counts?.videos ?? null} />
       <p className="mt-14 flex items-center justify-center gap-2 text-xs tracking-[.1em] text-[#a0ab9e]"><Heart size={13} /> GRACIAS POR SER PARTE DE NUESTRA HISTORIA</p>
     </main>
     {activePhoto && <div
@@ -194,6 +212,7 @@ export function GuestGallery() {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img ref={imageRef} src={activePhoto.url} alt={`Foto ${activeIndex + 1} de la galería`} draggable={false} onDoubleClick={() => updateView(viewRef.current.scale > 1 ? 1 : 2)} className="pointer-events-auto max-h-[82vh] max-w-full select-none object-contain" style={{ transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})` }} />
       <button type="button" aria-label="Foto siguiente" onClick={() => navigate(1)} disabled={loadingMore || (activeIndex === photos.length - 1 && !hasMore)} className="absolute right-3 top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white hover:bg-black/65 disabled:opacity-25 sm:right-6"><ChevronRight size={23} /></button>
+      {activePhoto.guestName && <p className="absolute bottom-24 left-5 right-5 text-center text-sm text-white drop-shadow-md"><span className="inline-block max-w-full break-words rounded-full bg-black/55 px-4 py-2">Compartida por {activePhoto.guestName}</span></p>}
       <div className="absolute bottom-5 flex items-center gap-2 rounded-full bg-black/55 px-2 py-1.5 text-white">
         <button type="button" aria-label="Alejar foto" disabled={view.scale <= 1} onClick={() => updateView(view.scale - 0.5, view.x, view.y)} className="rounded-full p-2 hover:bg-white/15 disabled:opacity-35"><Minus size={19} /></button>
         <span aria-live="polite" className="min-w-16 text-center text-xs tabular-nums">{view.scale > 1 ? `${Math.round(view.scale * 100)}%` : loadingMore ? "Cargando..." : `${activeIndex + 1} / ${photos.length}${hasMore ? "+" : ""}`}</span>

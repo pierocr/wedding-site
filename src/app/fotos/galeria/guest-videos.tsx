@@ -41,7 +41,7 @@ function VideoTile({ video, index, onOpen }: { video: Video; index: number; onOp
   </button>;
 }
 
-export function GuestVideos() {
+export function GuestVideos({ totalVideos }: { totalVideos: number | null }) {
   const [videos, setVideos] = useState<Video[]>([]);
   const [pages, setPages] = useState(1);
   const [more, setMore] = useState(false);
@@ -80,7 +80,7 @@ export function GuestVideos() {
     <h2 className="!font-serif text-2xl font-normal text-[#365741]">Videos compartidos</h2>
     {error && <p role="alert" className="mt-3 text-sm text-[#a44e3f]">{error}</p>}
     <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">{videos.map((video, index) => <VideoTile key={video.id} video={video} index={index} onOpen={() => void open(video.id)} />)}</div>
-    {more && <button type="button" onClick={() => setPages(value => value + 1)} className="mt-4 rounded-xl border border-[#c9d5c7] px-5 py-2 text-sm font-semibold">Ver más videos</button>}
+    {videos.length > 0 && <div className="mt-8 text-center"><p className="mb-3 text-xs text-[#718072]" aria-live="polite">{videos.length.toLocaleString("es-CL")} {videos.length === 1 ? "video mostrado" : "videos mostrados"} · {!more ? "0 por mostrar" : totalVideos !== null && totalVideos > videos.length ? `${(totalVideos - videos.length).toLocaleString("es-CL")} por mostrar` : "quedan más por mostrar"}</p>{more && <button type="button" onClick={() => setPages(value => value + 1)} className="rounded-xl border border-[#c9d5c7] px-6 py-3 text-sm font-semibold text-[#365741] hover:bg-white">Ver más videos</button>}</div>}
     {selected && <div role="dialog" aria-modal="true" aria-label="Video compartido" className="fixed inset-0 z-[60] flex items-center justify-center bg-[#17231c]/95 p-5" onClick={event => { if (event.target === event.currentTarget) { setSelected(null); setUrl(""); } }}><button autoFocus type="button" onClick={() => { setSelected(null); setUrl(""); }} aria-label="Cerrar video" className="absolute right-4 top-4 rounded-full bg-white/15 p-3 text-white"><X size={22} /></button>{url ? <div className="w-full max-w-4xl"><video src={url} controls playsInline preload="metadata" className="max-h-[80vh] w-full" /><a href={url} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-white underline">Abrir o descargar el video si no se reproduce</a></div> : <p className="text-white">Cargando video...</p>}</div>}
   </section>;
 }

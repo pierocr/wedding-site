@@ -1,5 +1,31 @@
 import { test, expect } from "@playwright/test";
 
+test("limits concurrent uploads and allows failed files to be retried", async ({ page }) => {
+  let requests = 0;
+  let releaseFirstBatch!: () => void;
+  const firstBatch = new Promise<void>(resolve => { releaseFirstBatch = resolve; });
+  await page.route("**/api/fotos", async route => {
+    requests++;
+    if (requests <= 3) await firstBatch;
+    await route.fulfill({ status: 503, json: { error: "Error de prueba" } });
+  });
+  await page.goto("/fotos");
+  await page.getByLabel("Elegir fotos y videos").setInputFiles(
+    Array.from({ length: 4 }, (_, index) => ({ name: `foto-${index}.jpg`, mimeType: "image/jpeg", buffer: Buffer.from("photo") })),
+  );
+  await page.getByRole("button", { name: "Compartir mis recuerdos" }).click();
+  try {
+    await expect.poll(() => requests).toBe(3);
+  } finally {
+    releaseFirstBatch();
+  }
+  await expect.poll(() => requests).toBe(4);
+  await expect(page.getByText("Error de prueba")).toHaveCount(4);
+  await page.getByRole("button", { name: "Reintentar archivos pendientes" }).click();
+  await expect.poll(() => requests).toBe(8);
+  await expect(page.getByRole("button", { name: "Reintentar archivos pendientes" })).toBeEnabled();
+});
+
 test("allows selecting a photo and a video together", async ({ page }) => {
   await page.goto("/fotos");
   await page.getByLabel("Elegir fotos y videos").setInputFiles([

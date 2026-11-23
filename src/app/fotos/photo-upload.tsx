@@ -13,6 +13,7 @@ export function PhotoUpload() {
   const [guestName, setGuestName] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const nextPhotoId = useRef(0);
   const photosRef = useRef<Photo[]>([]);
@@ -36,11 +37,13 @@ export function PhotoUpload() {
   }
   function patch(id: string, changes: Partial<Photo>) { update(items => items.map(item => item.id === id ? { ...item, ...changes } : item)); }
   async function send() {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true); setNotice("");
     const pending = photosRef.current.filter(item => item.status === "ready" || item.status === "error");
     let previewDelayed = false;
-    for (const item of pending) {
+    let next = 0;
+    async function uploadItem(item: Photo) {
       try {
         patch(item.id, { status: "uploading", progress: 0, error: undefined });
         let uploadId = item.uploadId;
@@ -82,8 +85,19 @@ export function PhotoUpload() {
         patch(item.id, { status: "done", progress: 100 });
       } catch (error) { patch(item.id, { status: "error", error: error instanceof Error ? error.message : "No pudimos subir este archivo." }); }
     }
-    if (previewDelayed) setNotice("Tus fotos se guardaron, pero algunas pueden tardar en aparecer en la galería.");
-    setBusy(false);
+    async function worker() {
+      while (next < pending.length) {
+        const item = pending[next++];
+        if (item) await uploadItem(item);
+      }
+    }
+    try {
+      await Promise.all(Array.from({ length: Math.min(3, pending.length) }, () => worker()));
+      if (previewDelayed) setNotice("Tus fotos se guardaron, pero algunas pueden tardar en aparecer en la galería.");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
   const pending = photos.filter(item => item.status !== "done").length;
   const completed = photos.filter(item => item.status === "done").length;
