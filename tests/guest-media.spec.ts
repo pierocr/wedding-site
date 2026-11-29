@@ -1,5 +1,24 @@
 import { test, expect } from "@playwright/test";
 
+test("loads more gallery photos as visitors scroll", async ({ page }) => {
+  await page.route("**/api/fotos/galeria?*", route => {
+    const index = Number(new URL(route.request().url()).searchParams.get("pagina"));
+    const photos = Array.from({ length: index === 0 ? 48 : 3 }, (_, i) => ({
+      id: `${index}-${i}`, url: "/gallery/CivilDP-327.webp", createdAt: "2026-01-01", guestName: null,
+    }));
+    return route.fulfill({ json: { photos, hasMore: index === 0 } });
+  });
+  await page.route("**/api/fotos/conteo", route => route.fulfill({ json: { photos: 51, videos: 0, galleryPhotos: 51 } }));
+  await page.route("**/api/fotos/videos?*", route => route.fulfill({ json: { videos: [], hasMore: false } }));
+  await page.goto("/fotos/galeria");
+  await expect(page.getByRole("button", { name: "Ampliar foto" })).toHaveCount(48);
+  await page.getByRole("button", { name: "Ver más recuerdos" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("button", { name: "Ampliar foto" })).toHaveCount(51);
+  await expect(page.getByText("51 fotos mostradas · 0 por mostrar")).toBeVisible();
+  await page.getByRole("button", { name: "Ampliar foto" }).last().click();
+  await expect(page.getByRole("dialog", { name: "Foto ampliada" })).toBeVisible();
+});
+
 test("limits concurrent uploads and allows failed files to be retried", async ({ page }) => {
   let requests = 0;
   let releaseFirstBatch!: () => void;

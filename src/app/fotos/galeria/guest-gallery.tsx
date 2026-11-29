@@ -40,6 +40,7 @@ export function GuestGallery() {
   const viewRef = useRef<ViewTransform>(INITIAL_TRANSFORM);
   const viewerRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const touchGesture = useRef<TouchGesture | null>(null);
   const pendingAdvance = useRef<{ id: string; pageCount: number } | null>(null);
   const load = useCallback(async (pageCount: number) => {
@@ -149,6 +150,25 @@ export function GuestGallery() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selected, navigate, closeViewer]);
 
+  const loadMore = useCallback(() => {
+    if (loading || loadingMore || !hasMore || error) return;
+    setLoadingMore(true);
+    setPages(value => value + 1);
+  }, [loading, loadingMore, hasMore, error]);
+
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || loading || loadingMore || !hasMore || error || selected || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        loadMore();
+      }
+    }, { rootMargin: "400px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [loading, loadingMore, hasMore, error, selected, loadMore]);
+
   return <div className="min-h-screen bg-[#f8f6f0] text-[#27382d]">
     <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3 sm:px-8 sm:py-5">
       <Link href="/fotos" className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[.14em] text-[#52655a] hover:text-[#27382d]"><ArrowLeft size={15} /> Subir fotos</Link>
@@ -161,8 +181,8 @@ export function GuestGallery() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-4 sm:gap-x-4 sm:py-6"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#788b7a]">Los recuerdos de todos</p>{counts && <p className="mt-1 text-xs text-[#718072]" aria-live="polite">{counts.photos.toLocaleString("es-CL")} {counts.photos === 1 ? "foto" : "fotos"} · {counts.videos.toLocaleString("es-CL")} {counts.videos === 1 ? "video" : "videos"}</p>}</div><span className="inline-flex items-center gap-2 text-xs text-[#7f9180]"><span className="h-2 w-2 rounded-full bg-[#81a584]" /> Se actualiza automáticamente</span></div>
       {error && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f4ece2] p-4 text-sm text-[#7d6249]"><span>{error}</span><button type="button" onClick={() => void load(pages)} className="inline-flex items-center gap-2 font-semibold"><RefreshCw size={15} /> Reintentar</button></div>}
-      {loading ? <div className="py-20 text-center text-sm text-[#879588]">Cargando recuerdos...</div> : photos.length === 0 && !error ? <div className="rounded-2xl border border-dashed border-[#cbd9c8] bg-white/60 px-6 py-20 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3ea] text-[#78917a]"><Images size={25} /></span><h2 className="mt-5 !font-serif text-2xl font-normal">Aquí empieza nuestro álbum</h2><p className="mt-2 text-sm text-[#829083]">Las fotos que compartan aparecerán aquí; los videos se muestran más abajo.</p><Link href="/fotos" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#365741] underline underline-offset-4">Compartir la primera foto <ArrowUpRight size={14} /></Link></div> : <div className="columns-3 gap-2 sm:gap-4">{photos.map(photo => <PhotoTile key={photo.id} photo={photo} onOpen={() => setSelected(photo.id)} />)}</div>}
-      {!loading && photos.length > 0 && <div className="mt-8 text-center"><p className="mb-3 text-xs text-[#718072]" aria-live="polite">{photos.length.toLocaleString("es-CL")} {photos.length === 1 ? "foto mostrada" : "fotos mostradas"} · {!hasMore ? "0 por mostrar" : counts && counts.galleryPhotos > photos.length ? `${(counts.galleryPhotos - photos.length).toLocaleString("es-CL")} por mostrar` : "quedan más por mostrar"}</p>{hasMore && <button type="button" disabled={loadingMore} onClick={() => { setLoadingMore(true); setPages(value => value + 1); }} className="rounded-xl border border-[#c9d5c7] px-6 py-3 text-sm font-semibold text-[#365741] hover:bg-white disabled:opacity-50">{loadingMore ? "Cargando..." : "Ver más recuerdos"}</button>}</div>}
+      {loading ? <div className="py-20 text-center text-sm text-[#879588]">Cargando recuerdos...</div> : photos.length === 0 && !hasMore && !error ? <div className="rounded-2xl border border-dashed border-[#cbd9c8] bg-white/60 px-6 py-20 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3ea] text-[#78917a]"><Images size={25} /></span><h2 className="mt-5 !font-serif text-2xl font-normal">Aquí empieza nuestro álbum</h2><p className="mt-2 text-sm text-[#829083]">Las fotos que compartan aparecerán aquí; los videos se muestran más abajo.</p><Link href="/fotos" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#365741] underline underline-offset-4">Compartir la primera foto <ArrowUpRight size={14} /></Link></div> : <div className="columns-3 gap-2 sm:gap-4 md:columns-4 lg:columns-5 xl:columns-6">{photos.map(photo => <PhotoTile key={photo.id} photo={photo} onOpen={() => setSelected(photo.id)} />)}</div>}
+      {!loading && (photos.length > 0 || hasMore) && <div ref={loadMoreRef} className="mt-8 text-center"><p className="mb-3 text-xs text-[#718072]" aria-live="polite">{photos.length.toLocaleString("es-CL")} {photos.length === 1 ? "foto mostrada" : "fotos mostradas"} · {!hasMore ? "0 por mostrar" : counts && counts.galleryPhotos > photos.length ? `${(counts.galleryPhotos - photos.length).toLocaleString("es-CL")} por mostrar` : "quedan más por mostrar"}</p>{hasMore && <button type="button" disabled={loadingMore || !!error} onClick={loadMore} className="rounded-xl border border-[#c9d5c7] px-6 py-3 text-sm font-semibold text-[#365741] hover:bg-white disabled:opacity-50">{loadingMore ? "Cargando..." : "Ver más recuerdos"}</button>}</div>}
       <GuestVideos totalVideos={counts?.videos ?? null} />
       <p className="mt-14 flex items-center justify-center gap-2 text-xs tracking-[.1em] text-[#a0ab9e]"><Heart size={13} /> GRACIAS POR SER PARTE DE NUESTRA HISTORIA</p>
     </main>
