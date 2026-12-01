@@ -13,3 +13,10 @@ El bucket, la tabla y la función de reserva se crean con la migración `2026110
 El botón «Descargar todas» genera un ZIP con fotos y videos originales presentes en Storage, incluyendo archivos que no aparecen en las primeras 1.000 filas del panel. Para archivos grandes se recomienda Chrome o Edge en un computador usando HTTPS: el navegador permite guardar el ZIP progresivamente. Sin esa función, la descarga está limitada a 256 MiB para evitar agotar la memoria. Mantener la página abierta hasta terminar.
 
 Las subidas usan TUS y reintentan automáticamente; al reintentar desde la página abierta se intenta reanudar el mismo archivo. Mantener la página abierta hasta que finalice la subida. Los videos no pasan por el generador de vistas previas de imágenes.
+
+
+## Videos para reproducción
+
+La galería prefiere una copia MP4 optimizada del bucket privado `wedding-guest-video-playback`, identificada como `<id>.mp4`. Si no hay copia o no se puede consultar, reproduce el original desde `wedding-guest-photos`. El enlace «Abrir video original» sigue apuntando al original. Los originales no se modifican ni se eliminan durante la optimización.
+
+Para procesar videos pendientes en un Mac con `avconvert` y Swift, ejecutar `node --env-file=.env.local scripts/optimize-guest-videos.cjs`. El proceso es reanudable: omite copias existentes, descarga el original a un directorio temporal, crea un MP4 de hasta 1920 × 1080 (o 1080 × 1920), verifica duración, audio, resolución y preparación para reproducción progresiva, y sube el resultado al bucket separado sin sobrescribir archivos. Las copias temporales locales se eliminan al terminar cada archivo. Si un video falla, queda disponible su original y puede volverse a intentar. Las subidas nuevas no se procesan automáticamente: hay que volver a ejecutar el comando. Vigilar la cuota de almacenamiento y transferencia, ya que ambas versiones ocupan espacio.

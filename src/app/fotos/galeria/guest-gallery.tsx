@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { GuestVideos } from "./guest-videos";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Camera, ChevronLeft, ChevronRight, Heart, Images, Minus, Plus, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Camera, ChevronLeft, ChevronRight, Heart, Images, Minus, Play, Plus, RefreshCw, X } from "lucide-react";
 
 type Photo = { id: string; url: string; createdAt: string; guestName: string | null };
 type PhotoPage = { photos: Photo[]; hasMore: boolean };
@@ -27,6 +27,8 @@ function PhotoTile({ photo, onOpen }: { photo: Photo; onOpen: () => void }) {
 
 export function GuestGallery() {
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [viewingVideos, setViewingVideos] = useState(false);
+  const videosRef = useRef<HTMLDivElement>(null);
   const [counts, setCounts] = useState<{ photos: number; videos: number; galleryPhotos: number } | null>(null);
   const [pages, setPages] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -157,8 +159,17 @@ export function GuestGallery() {
   }, [loading, loadingMore, hasMore, error]);
 
   useEffect(() => {
+    if (!viewingVideos) return;
+    const onScroll = () => {
+      if (videosRef.current && videosRef.current.getBoundingClientRect().top > window.innerHeight + 400) setViewingVideos(false);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [viewingVideos]);
+
+  useEffect(() => {
     const target = loadMoreRef.current;
-    if (!target || loading || loadingMore || !hasMore || error || selected || !("IntersectionObserver" in window)) return;
+    if (!target || loading || loadingMore || !hasMore || error || selected || viewingVideos || !("IntersectionObserver" in window)) return;
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {
         observer.disconnect();
@@ -167,7 +178,7 @@ export function GuestGallery() {
     }, { rootMargin: "400px" });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [loading, loadingMore, hasMore, error, selected, loadMore]);
+  }, [loading, loadingMore, hasMore, error, selected, viewingVideos, loadMore]);
 
   return <div className="min-h-screen bg-[#f8f6f0] text-[#27382d]">
     <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3 sm:px-8 sm:py-5">
@@ -179,11 +190,21 @@ export function GuestGallery() {
         <div><p className="hidden text-[10px] font-bold uppercase tracking-[.2em] text-[#9a795d] sm:block">Piero & Debby · 21 de noviembre</p><h1 className="!font-serif text-[clamp(1.9rem,7vw,2.5rem)] font-normal leading-tight tracking-[-.04em] sm:mt-4 sm:text-[clamp(2.8rem,6vw,5rem)] sm:leading-none">Un día, <span className="italic text-[#81927c]">mil recuerdos.</span></h1><p className="hidden mt-4 text-sm leading-6 text-[#718072] sm:block">Nuestro día, visto a través de tus ojos.</p></div>
         <Link href="/fotos" className="hidden h-12 shrink-0 items-center justify-center gap-2 self-start rounded-xl bg-[#365741] px-5 text-sm font-semibold text-white transition hover:bg-[#284632] sm:inline-flex"><Camera size={17} /> Compartir mis fotos <ArrowUpRight size={15} /></Link>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-4 sm:gap-x-4 sm:py-6"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#788b7a]">Los recuerdos de todos</p>{counts && <p className="mt-1 text-xs text-[#718072]" aria-live="polite">{counts.photos.toLocaleString("es-CL")} {counts.photos === 1 ? "foto" : "fotos"} · {counts.videos.toLocaleString("es-CL")} {counts.videos === 1 ? "video" : "videos"}</p>}</div><span className="inline-flex items-center gap-2 text-xs text-[#7f9180]"><span className="h-2 w-2 rounded-full bg-[#81a584]" /> Se actualiza automáticamente</span></div>
+      <div className="flex items-center justify-between gap-2 py-4 sm:gap-4 sm:py-6">
+        <div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-[.12em] text-[#788b7a] sm:text-xs sm:tracking-[.14em]">Los recuerdos de todos</p>{counts && <p className="mt-1 text-xs text-[#718072]" aria-live="polite">{counts.photos.toLocaleString("es-CL")} {counts.photos === 1 ? "foto" : "fotos"} · {counts.videos.toLocaleString("es-CL")} {counts.videos === 1 ? "video" : "videos"}</p>}</div>
+        <a href="#videos" onClick={event => {
+          event.preventDefault();
+          setViewingVideos(true);
+          requestAnimationFrame(() => {
+            videosRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+            videosRef.current?.focus({ preventScroll: true });
+          });
+        }} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[#bdd0ba] bg-[#edf4ea] px-3 text-xs font-semibold text-[#365741] no-underline transition hover:border-[#8cae8c] hover:bg-[#e2efdf] hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#365741]"><Play size={14} fill="currentColor" aria-hidden="true" /> Ir a los videos</a>
+      </div>
       {error && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f4ece2] p-4 text-sm text-[#7d6249]"><span>{error}</span><button type="button" onClick={() => void load(pages)} className="inline-flex items-center gap-2 font-semibold"><RefreshCw size={15} /> Reintentar</button></div>}
       {loading ? <div className="py-20 text-center text-sm text-[#879588]">Cargando recuerdos...</div> : photos.length === 0 && !hasMore && !error ? <div className="rounded-2xl border border-dashed border-[#cbd9c8] bg-white/60 px-6 py-20 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3ea] text-[#78917a]"><Images size={25} /></span><h2 className="mt-5 !font-serif text-2xl font-normal">Aquí empieza nuestro álbum</h2><p className="mt-2 text-sm text-[#829083]">Las fotos que compartan aparecerán aquí; los videos se muestran más abajo.</p><Link href="/fotos" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#365741] underline underline-offset-4">Compartir la primera foto <ArrowUpRight size={14} /></Link></div> : <div className="columns-3 gap-2 sm:gap-4 md:columns-4 lg:columns-5 xl:columns-6">{photos.map(photo => <PhotoTile key={photo.id} photo={photo} onOpen={() => setSelected(photo.id)} />)}</div>}
       {!loading && (photos.length > 0 || hasMore) && <div ref={loadMoreRef} className="mt-8 text-center"><p className="mb-3 text-xs text-[#718072]" aria-live="polite">{photos.length.toLocaleString("es-CL")} {photos.length === 1 ? "foto mostrada" : "fotos mostradas"} · {!hasMore ? "0 por mostrar" : counts && counts.galleryPhotos > photos.length ? `${(counts.galleryPhotos - photos.length).toLocaleString("es-CL")} por mostrar` : "quedan más por mostrar"}</p>{hasMore && <button type="button" disabled={loadingMore || !!error} onClick={loadMore} className="rounded-xl border border-[#c9d5c7] px-6 py-3 text-sm font-semibold text-[#365741] hover:bg-white disabled:opacity-50">{loadingMore ? "Cargando..." : "Ver más recuerdos"}</button>}</div>}
-      <GuestVideos totalVideos={counts?.videos ?? null} />
+      <div id="videos" ref={videosRef} tabIndex={-1} className="scroll-mt-4 outline-none"><GuestVideos /></div>
       <p className="mt-14 flex items-center justify-center gap-2 text-xs tracking-[.1em] text-[#a0ab9e]"><Heart size={13} /> GRACIAS POR SER PARTE DE NUESTRA HISTORIA</p>
     </main>
     {activePhoto && <div
