@@ -93,7 +93,7 @@ export function PhotoUpload() {
     }
     try {
       await Promise.all(Array.from({ length: Math.min(3, pending.length) }, () => worker()));
-      if (previewDelayed) setNotice("Tus fotos se guardaron, pero algunas pueden tardar en aparecer en la galería.");
+      if (previewDelayed) setNotice("Tus archivos se guardaron. Las fotos y videos pueden tardar un momento en estar listos en la galería.");
     } finally {
       busyRef.current = false;
       setBusy(false);

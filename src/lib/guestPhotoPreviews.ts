@@ -3,7 +3,9 @@ import sharp from "sharp";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { PHOTO_BUCKET, PHOTO_MAX_BYTES, PHOTO_PREVIEW_BUCKET } from "@/lib/guestPhotos";
 
-const MAX_PIXELS = 50_000_000;
+// JPEG can be efficiently shrunk during decoding; other formats retain the tighter limit.
+const MAX_PIXELS = 64_000_000;
+const MAX_JPEG_PIXELS = 220_000_000;
 
 async function renderPreview(input: Buffer, path: string) {
   let pipeline: ReturnType<typeof sharp>;
@@ -17,7 +19,10 @@ async function renderPreview(input: Buffer, path: string) {
       pipeline = sharp(Buffer.from(image.data), { raw: { width: image.width, height: image.height, channels: 4 }, limitInputPixels: MAX_PIXELS });
     } finally { images.dispose(); }
   } else {
-    pipeline = sharp(input, { limitInputPixels: MAX_PIXELS, failOn: "warning", animated: false }).rotate();
+    const metadata = await sharp(input, { limitInputPixels: false, animated: false }).metadata();
+    const pixelLimit = metadata.format === "jpeg" ? MAX_JPEG_PIXELS : MAX_PIXELS;
+    if (!metadata.width || !metadata.height || metadata.width * metadata.height > pixelLimit) throw new Error("Unsupported image dimensions");
+    pipeline = sharp(input, { limitInputPixels: pixelLimit, failOn: "warning", animated: false }).rotate();
   }
   return pipeline.resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
 }

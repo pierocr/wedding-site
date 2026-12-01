@@ -11,8 +11,8 @@ test("loads more gallery photos as visitors scroll", async ({ page }) => {
   await page.route("**/api/fotos/conteo", route => route.fulfill({ json: { photos: 51, videos: 0, galleryPhotos: 51 } }));
   await page.route("**/api/fotos/videos?*", route => route.fulfill({ json: { videos: [], hasMore: false } }));
   await page.goto("/fotos/galeria");
-  await expect(page.getByRole("button", { name: "Ampliar foto" })).toHaveCount(48);
-  await page.getByRole("button", { name: "Ver más recuerdos" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("button", { name: "Ampliar foto" }).first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(page.getByRole("button", { name: "Ampliar foto" })).toHaveCount(51);
   await expect(page.getByText("51 fotos mostradas · 0 por mostrar")).toBeVisible();
   await page.getByRole("button", { name: "Ampliar foto" }).last().click();
@@ -70,7 +70,7 @@ test("jumps straight to videos on desktop and mobile", async ({ page }) => {
   for (const viewport of [{ width: 1440, height: 800 }, { width: 390, height: 700 }, { width: 320, height: 700 }]) {
     await page.setViewportSize(viewport);
     await page.goto("/fotos/galeria");
-    await expect(page.getByRole("button", { name: "Ampliar foto" })).toHaveCount(48);
+    await expect(page.getByRole("button", { name: "Ampliar foto" }).first()).toBeVisible();
     const shortcut = page.getByRole("link", { name: "Ir a los videos" });
     await expect(shortcut).toBeInViewport();
     const shortcutBounds = await shortcut.boundingBox();
@@ -84,6 +84,9 @@ test("jumps straight to videos on desktop and mobile", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Reproducir video 1" })).toBeVisible();
     await page.waitForTimeout(500);
     await expect(page.getByRole("heading", { name: "Videos compartidos" })).toBeInViewport();
+    await page.getByRole("button", { name: "Volver a fotos" }).click();
+    await expect(page.locator("#fotos")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Ampliar foto" }).first()).toBeInViewport();
   }
 });
 
@@ -103,6 +106,65 @@ test("loads all video pages automatically without a show more button", async ({ 
   await expect(page.getByText("59 videos", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Reproducir video 59" }).click();
   await expect(page.getByRole("dialog", { name: "Videos compartidos" })).toBeVisible();
+});
+
+test("uses a lightweight poster and shows the video duration", async ({ page }) => {
+  let mediaRequests = 0;
+  await page.route("**/api/fotos/galeria?*", route => route.fulfill({ json: { photos: [], hasMore: false } }));
+  await page.route("**/api/fotos/videos?*", route => {
+    const id = new URL(route.request().url()).searchParams.get("id");
+    if (id) { mediaRequests++; return route.fulfill({ json: { url: "https://example.com/video.mp4" } }); }
+    return route.fulfill({ json: { videos: [{ id: "1", created_at: "2026-01-01", posterUrl: "/gallery/CivilDP-327.webp", durationSeconds: 125 }], hasMore: false } });
+  });
+  await page.goto("/fotos/galeria");
+  const tile = page.getByRole("button", { name: "Reproducir video 1", exact: true });
+  await tile.scrollIntoViewIfNeeded();
+  await expect(tile.locator("img")).toBeVisible();
+  await expect(tile.getByText("2:05")).toBeVisible();
+  expect(mediaRequests).toBe(0);
+});
+
+test("swipes on the video to navigate without hijacking its controls", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.route("**/api/fotos/galeria?*", route => route.fulfill({ json: { photos: [], hasMore: false } }));
+  await page.route("**/api/fotos/videos?*", route => {
+    const id = new URL(route.request().url()).searchParams.get("id");
+    return route.fulfill({ json: id ? { url: `https://example.com/${id}.mp4` } : { videos: [{ id: "1", created_at: "2026-01-01" }, { id: "2", created_at: "2026-01-01" }], hasMore: false } });
+  });
+  await page.goto("/fotos/galeria");
+  await page.getByRole("button", { name: "Reproducir video 1", exact: true }).click();
+  const video = page.getByRole("dialog", { name: "Videos compartidos" }).locator("video");
+  await expect(video).toHaveAttribute("src", "https://example.com/1.mp4");
+  async function swipe(yPosition: "controls" | "image") {
+    await video.evaluate((element, position) => {
+      const rect = element.getBoundingClientRect();
+      const y = position === "controls" ? rect.bottom - 20 : rect.top + rect.height / 2;
+      const start = new Touch({ identifier: 1, target: element, clientX: rect.right - 25, clientY: y });
+      const end = new Touch({ identifier: 1, target: element, clientX: rect.left + 25, clientY: y });
+      element.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [start], changedTouches: [start] }));
+      element.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [end] }));
+    }, yPosition);
+  }
+  await swipe("controls");
+  await expect(video).toHaveAttribute("src", "https://example.com/1.mp4");
+  await swipe("image");
+  await expect(video).toHaveAttribute("src", "https://example.com/2.mp4");
+});
+
+test("keeps keyboard focus in the photo viewer and restores it on close", async ({ page }) => {
+  await page.route("**/api/fotos/galeria?*", route => route.fulfill({ json: { photos: [{ id: "1", url: "/gallery/CivilDP-327.webp", createdAt: "2026-01-01", guestName: null }], hasMore: false } }));
+  await page.route("**/api/fotos/videos?*", route => route.fulfill({ json: { videos: [], hasMore: false } }));
+  await page.goto("/fotos/galeria");
+  const tile = page.getByRole("button", { name: "Ampliar foto" });
+  await tile.click();
+  const dialog = page.getByRole("dialog", { name: "Foto ampliada" });
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press("Tab");
+    expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(tile).toBeFocused();
 });
 
 test("opens videos with autoplay and navigates between pages", async ({ page }) => {
@@ -169,6 +231,25 @@ test("shares a photo link that opens the selected photo directly", async ({ page
   await page.goto(`/fotos/galeria?foto=${shareId}`);
   await expect(page.getByRole("dialog", { name: "Foto ampliada" })).toBeVisible();
   await expect(page.getByRole("img", { name: /Foto .* de la galería|Foto compartida/ })).toBeVisible();
+});
+
+test("continues browsing from a shared photo on a later page", async ({ page }) => {
+  const shareId = "e34c5b27-f663-4a45-882e-9c0577b6e962";
+  const photo = (id: string) => ({ id, shareId, url: "/gallery/CivilDP-327.webp", createdAt: "2026-01-01", guestName: null });
+  await page.route("**/api/fotos/galeria?*", route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.has("id")) return route.fulfill({ json: { photo: photo("shared") } });
+    const index = Number(query.get("pagina"));
+    return route.fulfill({ json: index === 0 ? { photos: [photo("first")], hasMore: true } : { photos: [photo("shared"), photo("next")], hasMore: false } });
+  });
+  await page.route("**/api/fotos/videos?*", route => route.fulfill({ json: { videos: [], hasMore: false } }));
+  await page.goto(`/fotos/galeria?foto=${shareId}`);
+  const dialog = page.getByRole("dialog", { name: "Foto ampliada" });
+  await expect(dialog).toBeVisible();
+  const next = dialog.getByRole("button", { name: "Foto siguiente" });
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(dialog.getByRole("img", { name: "Foto 3 de la galería" })).toBeVisible();
 });
 
 test("shares a video link that opens the selected video directly", async ({ page }) => {

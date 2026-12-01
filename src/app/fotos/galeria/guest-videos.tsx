@@ -1,17 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, LoaderCircle, Play, X } from "lucide-react";
+import { ArrowUp, ChevronLeft, ChevronRight, LoaderCircle, Play, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ShareMemory } from "./share-memory";
 
-type Video = { id: string; created_at: string };
+type Video = { id: string; created_at: string; posterUrl?: string | null; durationSeconds?: number | null };
+
+function formatDuration(seconds: number) {
+  const time = Math.round(seconds);
+  return `${Math.floor(time / 60)}:${String(time % 60).padStart(2, "0")}`;
+}
 
 function VideoTile({ video, index, onOpen, previewEnabled }: { video: Video; index: number; onOpen: () => void; previewEnabled: boolean }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
   const [ready, setReady] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
 
   useEffect(() => {
     const button = buttonRef.current;
@@ -28,22 +34,26 @@ function VideoTile({ video, index, onOpen, previewEnabled }: { video: Video; ind
   }, []);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || (video.posterUrl && !posterFailed)) return;
     const controller = new AbortController();
     fetch(`/api/fotos/videos?id=${encodeURIComponent(video.id)}`, { signal: controller.signal, cache: "no-store" })
       .then(response => { if (!response.ok) throw new Error(); return response.json() as Promise<{ url: string }>; })
       .then(data => setPreviewUrl(data.url))
       .catch(() => {});
     return () => controller.abort();
-  }, [visible, video.id]);
+  }, [visible, video.id, video.posterUrl, posterFailed]);
 
   return <button ref={buttonRef} type="button" onClick={onOpen} className="group relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-[#e8eee5] text-[#365741] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#365741]" aria-label={`Reproducir video ${index + 1}`}>
-    {previewEnabled && previewUrl && <video aria-hidden="true" muted playsInline preload="metadata" src={`${previewUrl}#t=0.1`} onLoadedData={() => setReady(true)} onError={() => setReady(false)} className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition duration-300 ${ready ? "opacity-100 group-hover:scale-105" : "opacity-0"}`} />}
+    {/* Signed poster URLs are short lived and cannot use the Next image cache. */}
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    {previewEnabled && video.posterUrl && !posterFailed && <img src={video.posterUrl} alt="" loading="lazy" onLoad={() => setReady(true)} onError={() => { setReady(false); setPosterFailed(true); }} className="pointer-events-none absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105" />}
+    {previewEnabled && (!video.posterUrl || posterFailed) && previewUrl && <video aria-hidden="true" muted playsInline preload="metadata" src={`${previewUrl}#t=0.1`} onLoadedData={() => setReady(true)} onError={() => setReady(false)} className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition duration-300 ${ready ? "opacity-100 group-hover:scale-105" : "opacity-0"}`} />}
+    {video.durationSeconds != null && video.durationSeconds > 0 && <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">{formatDuration(video.durationSeconds)}</span>}
     <span className={`relative flex flex-col items-center gap-2 ${ready ? "text-white drop-shadow-lg" : "text-[#365741]"}`}><span className={`rounded-full p-3 ${ready ? "bg-black/45" : ""}`}><Play size={28} fill={ready ? "currentColor" : "none"} /></span><span className={`text-xs font-semibold ${ready ? "rounded-full bg-black/45 px-3 py-1" : ""}`}>Ver video</span></span>
   </button>;
 }
 
-function VideoPlayer({ url, onError }: { url: string; onError: () => void }) {
+function VideoPlayer({ url, poster, onError }: { url: string; poster?: string | null | undefined; onError: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [needsPlayback, setNeedsPlayback] = useState(false);
 
@@ -59,7 +69,7 @@ function VideoPlayer({ url, onError }: { url: string; onError: () => void }) {
   }, []);
 
   return <div className="relative flex h-full min-h-0 w-full max-w-5xl items-center justify-center">
-    <video ref={videoRef} src={url} controls playsInline preload="auto" onPlaying={() => setNeedsPlayback(false)} onError={onError} className="h-full min-h-0 w-full rounded-lg bg-black object-contain" />
+    <video ref={videoRef} src={url} poster={poster || undefined} controls playsInline preload="auto" onPlaying={() => setNeedsPlayback(false)} onError={onError} className="h-full min-h-0 w-full rounded-lg bg-black object-contain" />
     {needsPlayback && <button type="button" onClick={() => {
       const video = videoRef.current;
       if (video) void video.play().then(() => setNeedsPlayback(false)).catch(() => {});
@@ -67,7 +77,7 @@ function VideoPlayer({ url, onError }: { url: string; onError: () => void }) {
   </div>;
 }
 
-export function GuestVideos() {
+export function GuestVideos({ onBackToPhotos }: { onBackToPhotos: () => void }) {
   const [videos, setVideos] = useState<Video[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [more, setMore] = useState(false);
@@ -110,7 +120,7 @@ export function GuestVideos() {
       } finally { if (!controller.signal.aborted) setInitialLoading(false); loading = false; }
     };
     void load();
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 30000);
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 120000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, []);
   useEffect(() => {
@@ -143,8 +153,11 @@ export function GuestVideos() {
     if (!selected) return;
     const controller = new AbortController();
     fetch(`/api/fotos/videos?id=${encodeURIComponent(selected)}`, { signal: controller.signal, cache: "no-store" })
-      .then(response => {
-        if (response.status === 404) throw new Error("Este video aún se está preparando para la galería.");
+      .then(async response => {
+        if (response.status === 404) {
+          const data = await response.json() as { code?: string };
+          throw new Error(data.code === "failed" ? "No pudimos preparar este video. Inténtalo más tarde." : "Este video aún se está preparando para la galería.");
+        }
         if (!response.ok) throw new Error("No pudimos abrir este video. Inténtalo nuevamente.");
         return response.json() as Promise<{ url: string }>;
       })
@@ -167,7 +180,7 @@ export function GuestVideos() {
     if (url.searchParams.has("video")) { url.searchParams.delete("video"); window.history.replaceState(window.history.state, "", url); }
   }
   return <section className="mt-10" aria-label="Videos compartidos">
-    <h2 className="!font-serif text-2xl font-normal text-[#365741]">Videos compartidos</h2>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="!font-serif text-2xl font-normal text-[#365741]">Videos compartidos</h2><button type="button" onClick={onBackToPhotos} className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[#365741] hover:bg-[#edf4ea] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365741]"><ArrowUp size={14} aria-hidden="true" /> Volver a fotos</button></div>
     {error && <p role="alert" className="mt-3 text-sm text-[#a44e3f]">{error}</p>}
     {!videos.length && !error && <p className="mt-3 text-sm text-[#718072]">{initialLoading ? "Cargando videos..." : "Aún no hay videos compartidos."}</p>}
     <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">{videos.map((video, index) => <VideoTile key={video.id} video={video} index={index} previewEnabled={!selected} onOpen={() => open(video.id)} />)}</div>
@@ -184,12 +197,16 @@ export function GuestVideos() {
             if (event.key === "ArrowRight") { event.preventDefault(); navigate(1); }
           }}
           onTouchStart={event => {
-            if (event.touches.length === 1) touchStart.current = { x: event.touches[0]!.clientX, y: event.touches[0]!.clientY };
+            if (event.touches.length !== 1) { touchStart.current = null; return; }
+            const touch = event.touches[0]!;
+            // Keep the native timeline and volume controls free of swipe navigation.
+            if (event.target instanceof HTMLVideoElement && touch.clientY >= event.target.getBoundingClientRect().bottom - 72) { touchStart.current = null; return; }
+            touchStart.current = { x: touch.clientX, y: touch.clientY };
           }}
           onTouchEnd={event => {
             const start = touchStart.current;
             touchStart.current = null;
-            if (!start || event.changedTouches.length !== 1 || event.target instanceof HTMLVideoElement) return;
+            if (!start || event.changedTouches.length !== 1) return;
             const dx = event.changedTouches[0]!.clientX - start.x;
             const dy = event.changedTouches[0]!.clientY - start.y;
             if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.3) navigate(dx < 0 ? 1 : -1);
@@ -201,7 +218,7 @@ export function GuestVideos() {
             <div className="flex items-center gap-2">{selected && <ShareMemory key={selected} type="video" id={selected} />}<Dialog.Close aria-label="Cerrar video" className="rounded-full bg-white/10 p-3 transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><X size={22} /></Dialog.Close></div>
           </div>
           <div className="relative flex min-h-0 flex-1 basis-0 items-center justify-center px-3 sm:px-20">
-            {media?.id === selected ? <VideoPlayer key={selected} url={media.url} onError={() => setVideoError("Este video no se puede reproducir aquí. Inténtalo nuevamente.")} /> : videoError ? <p role="alert" className="text-center text-sm text-white/80">{videoError}</p> : <p role="status" className="flex items-center gap-2 text-sm text-white/80"><LoaderCircle className="animate-spin" size={18} /> Cargando video...</p>}
+            {media?.id === selected ? <VideoPlayer key={selected} url={media.url} poster={videos.find(video => video.id === selected)?.posterUrl} onError={() => setVideoError("Este video no se puede reproducir aquí. Inténtalo nuevamente.")} /> : videoError ? <p role="alert" className="text-center text-sm text-white/80">{videoError}</p> : <p role="status" className="flex items-center gap-2 text-sm text-white/80"><LoaderCircle className="animate-spin" size={18} /> Cargando video...</p>}
             <button type="button" aria-label="Video anterior" onClick={() => navigate(-1)} disabled={activeIndex <= 0 || !!pendingNext} className="absolute left-2 rounded-full bg-black/60 p-2.5 text-white transition hover:bg-black/80 disabled:opacity-25 sm:left-6"><ChevronLeft size={24} /></button>
             <button type="button" aria-label="Video siguiente" onClick={() => navigate(1)} disabled={!!pendingNext || activeIndex < 0 || (activeIndex === videos.length - 1 && !more)} className="absolute right-2 rounded-full bg-black/60 p-2.5 text-white transition hover:bg-black/80 disabled:opacity-25 sm:right-6"><ChevronRight size={24} /></button>
           </div>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { GuestVideos } from "./guest-videos";
 import { ShareMemory } from "./share-memory";
+import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Camera, ChevronLeft, ChevronRight, Heart, Images, Minus, Play, Plus, RefreshCw, X } from "lucide-react";
 
@@ -30,6 +31,7 @@ export function GuestGallery() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [viewingVideos, setViewingVideos] = useState(false);
   const videosRef = useRef<HTMLDivElement>(null);
+  const photosRef = useRef<HTMLDivElement>(null);
   const [counts, setCounts] = useState<{ photos: number; videos: number; galleryPhotos: number } | null>(null);
   const [pages, setPages] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -44,6 +46,7 @@ export function GuestGallery() {
   const [view, setView] = useState<ViewTransform>(INITIAL_TRANSFORM);
   const viewRef = useRef<ViewTransform>(INITIAL_TRANSFORM);
   const viewerRef = useRef<HTMLDivElement>(null);
+  const photoOpener = useRef<HTMLElement | null>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const touchGesture = useRef<TouchGesture | null>(null);
@@ -87,7 +90,7 @@ export function GuestGallery() {
   useEffect(() => {
     const sequenceRef = requestSequence;
     void load(pages);
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(pages); }, 10000);
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(pages); }, 60000);
     const onVisible = () => { if (document.visibilityState === "visible") void load(pages); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); ++sequenceRef.current; };
@@ -104,7 +107,7 @@ export function GuestGallery() {
       } catch { /* Keep the last successful count until the next refresh. */ }
     };
     void refresh();
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 10000);
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 60000);
     const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
@@ -142,6 +145,14 @@ export function GuestGallery() {
 
   const activeIndex = photos.findIndex(photo => photo.id === selected);
   const activePhoto = activeIndex >= 0 ? photos[activeIndex] : sharedPhoto?.id === selected ? sharedPhoto : undefined;
+  // A shared photo can be outside the pages already loaded. Find its place so
+  // the recipient can continue browsing the album from that photo.
+  useEffect(() => {
+    if (!sharedPhoto || selected !== sharedPhoto.id || activeIndex >= 0 || loading || loadingMore || !hasMore || error || pages >= 10000) return;
+    setLoadingMore(true);
+    setPages(value => value + 1);
+  }, [sharedPhoto, selected, activeIndex, loading, loadingMore, hasMore, error, pages]);
+
   const navigate = useCallback((direction: -1 | 1) => {
     if (!selected || loadingMore) return;
     const index = photos.findIndex(photo => photo.id === selected);
@@ -207,28 +218,41 @@ export function GuestGallery() {
         <div><p className="hidden text-[10px] font-bold uppercase tracking-[.2em] text-[#9a795d] sm:block">Piero & Debby · 21 de noviembre</p><h1 className="!font-serif text-[clamp(1.9rem,7vw,2.5rem)] font-normal leading-tight tracking-[-.04em] sm:mt-4 sm:text-[clamp(2.8rem,6vw,5rem)] sm:leading-none">Un día, <span className="italic text-[#81927c]">mil recuerdos.</span></h1><p className="hidden mt-4 text-sm leading-6 text-[#718072] sm:block">Nuestro día, visto a través de tus ojos.</p></div>
         <Link href="/fotos" className="hidden h-12 shrink-0 items-center justify-center gap-2 self-start rounded-xl bg-[#365741] px-5 text-sm font-semibold text-white transition hover:bg-[#284632] sm:inline-flex"><Camera size={17} /> Compartir mis fotos <ArrowUpRight size={15} /></Link>
       </div>
-      <div className="flex items-center justify-between gap-2 py-4 sm:gap-4 sm:py-6">
+      <nav aria-label="Explorar recuerdos" className="-mx-5 flex items-center justify-between gap-2 bg-[#f8f6f0]/95 px-5 py-3 backdrop-blur-sm sm:-mx-8 sm:gap-4 sm:px-8 sm:py-4">
         <div className="min-w-0"><p className="text-[10px] font-semibold uppercase tracking-[.12em] text-[#788b7a] sm:text-xs sm:tracking-[.14em]">Los recuerdos de todos</p>{counts && <p className="mt-1 text-xs text-[#718072]" aria-live="polite">{counts.photos.toLocaleString("es-CL")} {counts.photos === 1 ? "foto" : "fotos"} · {counts.videos.toLocaleString("es-CL")} {counts.videos === 1 ? "video" : "videos"}</p>}</div>
-        <a href="#videos" onClick={event => {
-          event.preventDefault();
-          setViewingVideos(true);
-          requestAnimationFrame(() => {
-            videosRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
-            videosRef.current?.focus({ preventScroll: true });
-          });
-        }} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[#bdd0ba] bg-[#edf4ea] px-3 text-xs font-semibold text-[#365741] no-underline transition hover:border-[#8cae8c] hover:bg-[#e2efdf] hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#365741]"><Play size={14} fill="currentColor" aria-hidden="true" /> Ir a los videos</a>
-      </div>
+        <div className="flex shrink-0 items-center gap-1 rounded-full border border-[#d3dfd0] bg-white/75 p-1">
+          <a href="#fotos" aria-label="Ir a las fotos" onClick={event => {
+            event.preventDefault();
+            setViewingVideos(false);
+            requestAnimationFrame(() => { photosRef.current?.scrollIntoView({ block: "start", behavior: "instant" }); photosRef.current?.focus({ preventScroll: true }); });
+          }} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs font-semibold no-underline transition hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365741] ${!viewingVideos ? "bg-[#365741] text-white" : "text-[#365741] hover:bg-[#edf4ea]"}`}><Images size={14} aria-hidden="true" /> Fotos</a>
+          <a href="#videos" aria-label="Ir a los videos" onClick={event => {
+            event.preventDefault();
+            setViewingVideos(true);
+            requestAnimationFrame(() => { videosRef.current?.scrollIntoView({ block: "start", behavior: "instant" }); videosRef.current?.focus({ preventScroll: true }); });
+          }} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs font-semibold no-underline transition hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365741] ${viewingVideos ? "bg-[#365741] text-white" : "text-[#365741] hover:bg-[#edf4ea]"}`}><Play size={13} fill="currentColor" aria-hidden="true" /> Videos</a>
+        </div>
+      </nav>
+      <div id="fotos" ref={photosRef} tabIndex={-1} className="scroll-mt-20 outline-none">
       {sharedPhotoError && <p role="alert" className="mb-4 rounded-xl bg-[#f4ece2] p-4 text-sm text-[#7d6249]">{sharedPhotoError}</p>}
       {error && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f4ece2] p-4 text-sm text-[#7d6249]"><span>{error}</span><button type="button" onClick={() => void load(pages)} className="inline-flex items-center gap-2 font-semibold"><RefreshCw size={15} /> Reintentar</button></div>}
-      {loading ? <div className="py-20 text-center text-sm text-[#879588]">Cargando recuerdos...</div> : photos.length === 0 && !hasMore && !error ? <div className="rounded-2xl border border-dashed border-[#cbd9c8] bg-white/60 px-6 py-20 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3ea] text-[#78917a]"><Images size={25} /></span><h2 className="mt-5 !font-serif text-2xl font-normal">Aquí empieza nuestro álbum</h2><p className="mt-2 text-sm text-[#829083]">Las fotos que compartan aparecerán aquí; los videos se muestran más abajo.</p><Link href="/fotos" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#365741] underline underline-offset-4">Compartir la primera foto <ArrowUpRight size={14} /></Link></div> : <div className="columns-3 gap-2 sm:gap-4 md:columns-4 lg:columns-5 xl:columns-6">{photos.map(photo => <PhotoTile key={photo.id} photo={photo} onOpen={() => setSelected(photo.id)} />)}</div>}
+      {loading ? <div className="py-20 text-center text-sm text-[#879588]">Cargando recuerdos...</div> : photos.length === 0 && !hasMore && !error ? <div className="rounded-2xl border border-dashed border-[#cbd9c8] bg-white/60 px-6 py-20 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3ea] text-[#78917a]"><Images size={25} /></span><h2 className="mt-5 !font-serif text-2xl font-normal">Aquí empieza nuestro álbum</h2><p className="mt-2 text-sm text-[#829083]">Las fotos que compartan aparecerán aquí; los videos se muestran más abajo.</p><Link href="/fotos" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#365741] underline underline-offset-4">Compartir la primera foto <ArrowUpRight size={14} /></Link></div> : <div className="columns-3 gap-2 sm:gap-4 md:columns-4 lg:columns-5 xl:columns-6">{photos.map(photo => <PhotoTile key={photo.id} photo={photo} onOpen={() => { photoOpener.current = document.activeElement as HTMLElement; setSelected(photo.id); }} />)}</div>}
       {!loading && (photos.length > 0 || hasMore) && <div ref={loadMoreRef} className="mt-8 text-center"><p className="mb-3 text-xs text-[#718072]" aria-live="polite">{photos.length.toLocaleString("es-CL")} {photos.length === 1 ? "foto mostrada" : "fotos mostradas"} · {!hasMore ? "0 por mostrar" : counts && counts.galleryPhotos > photos.length ? `${(counts.galleryPhotos - photos.length).toLocaleString("es-CL")} por mostrar` : "quedan más por mostrar"}</p>{hasMore && <button type="button" disabled={loadingMore || !!error} onClick={loadMore} className="rounded-xl border border-[#c9d5c7] px-6 py-3 text-sm font-semibold text-[#365741] hover:bg-white disabled:opacity-50">{loadingMore ? "Cargando..." : "Ver más recuerdos"}</button>}</div>}
-      <div id="videos" ref={videosRef} tabIndex={-1} className="scroll-mt-4 outline-none"><GuestVideos /></div>
+      </div>
+      <div id="videos" ref={videosRef} tabIndex={-1} className="scroll-mt-20 outline-none"><GuestVideos onBackToPhotos={() => {
+        setViewingVideos(false);
+        requestAnimationFrame(() => { photosRef.current?.scrollIntoView({ block: "start", behavior: "instant" }); photosRef.current?.focus({ preventScroll: true }); });
+      }} /></div>
       <p className="mt-14 flex items-center justify-center gap-2 text-xs tracking-[.1em] text-[#a0ab9e]"><Heart size={13} /> GRACIAS POR SER PARTE DE NUESTRA HISTORIA</p>
     </main>
-    {activePhoto && <div
-      role="dialog" aria-modal="true" aria-label="Foto ampliada"
+    <Dialog.Root open={!!activePhoto} onOpenChange={open => { if (!open) closeViewer(); }}>
+    {activePhoto && <Dialog.Portal>
+    <Dialog.Overlay className="fixed inset-0 z-50 bg-[#17231c]/95" />
+    <Dialog.Content
+      aria-label="Foto ampliada" aria-describedby={undefined}
+      onCloseAutoFocus={event => { event.preventDefault(); photoOpener.current?.focus(); }}
       ref={viewerRef}
-      className="fixed inset-0 z-50 flex touch-none items-center justify-center overflow-hidden bg-[#17231c]/95 p-4"
+      className="fixed inset-0 z-50 flex touch-none items-center justify-center overflow-hidden p-4 outline-none"
       onClick={event => { if (event.target === event.currentTarget) closeViewer(); }}
       onTouchStart={event => {
         if (event.touches.length === 2) {
@@ -266,6 +290,7 @@ export function GuestGallery() {
       }}
       onTouchCancel={() => { touchGesture.current = null; }}
     >
+      <Dialog.Title className="sr-only">Foto ampliada</Dialog.Title>
       {activePhoto.shareId && <div className="absolute right-20 top-4 z-20"><ShareMemory key={activePhoto.shareId} type="foto" id={activePhoto.shareId} /></div>}
       <button type="button" autoFocus aria-label="Cerrar foto" onClick={closeViewer} className="absolute right-4 top-4 z-10 rounded-full bg-white/15 p-3 text-white hover:bg-white/25"><X size={22} /></button>
       <button type="button" aria-label="Foto anterior" onClick={() => navigate(-1)} disabled={activeIndex <= 0 || loadingMore} className="absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white hover:bg-black/65 disabled:opacity-25 sm:left-6"><ChevronLeft size={23} /></button>
@@ -278,6 +303,8 @@ export function GuestGallery() {
         <span aria-live="polite" className="min-w-16 text-center text-xs tabular-nums">{view.scale > 1 ? `${Math.round(view.scale * 100)}%` : loadingMore ? "Cargando..." : activeIndex < 0 ? "Compartida" : `${activeIndex + 1} / ${photos.length}${hasMore ? "+" : ""}`}</span>
         <button type="button" aria-label="Acercar foto" disabled={view.scale >= 4} onClick={() => updateView(view.scale + 0.5, view.x, view.y)} className="rounded-full p-2 hover:bg-white/15 disabled:opacity-35"><Plus size={19} /></button>
       </div>
-    </div>}
+    </Dialog.Content>
+    </Dialog.Portal>}
+    </Dialog.Root>
   </div>;
 }

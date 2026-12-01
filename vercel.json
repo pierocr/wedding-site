@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/payment-recovery",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cron/video-previews",
+      "schedule": "0 13 * * *"
     }
   ]
 }

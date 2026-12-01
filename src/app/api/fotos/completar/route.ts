@@ -1,9 +1,11 @@
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { PHOTO_BUCKET } from "@/lib/guestPhotos";
+import { after } from "next/server";
+import { createGuestVideoPreview } from "@/lib/guestVideoPreviews";
 import { createGuestPhotoPreview } from "@/lib/guestPhotoPreviews";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   let id: unknown;
@@ -21,7 +23,9 @@ export async function POST(request: Request) {
       const { error: updateError } = await admin.from("wedding_guest_photos").update({ completed_at: new Date().toISOString() }).eq("id", id);
       if (updateError) throw updateError;
     }
-    const previewReady = photo.content_type.startsWith("video/") || photo.preview_status === "ready" || await createGuestPhotoPreview(id, photo.object_path);
+    const isVideo = photo.content_type.startsWith("video/");
+    if (isVideo) after(async () => { try { await createGuestVideoPreview(id as string); } catch { console.error("Could not schedule video processing"); } });
+    const previewReady = !isVideo && (photo.preview_status === "ready" || await createGuestPhotoPreview(id, photo.object_path));
     return Response.json({ ok: true, previewReady });
   } catch (error) {
     console.error("Photo completion failed", error);

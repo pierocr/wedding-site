@@ -29,6 +29,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "exceljs": "4.4.0",
+    "ffmpeg-static": "5.2.0",
     "framer-motion": "^12.43.0",
     "google-auth-library": "10.5.0",
     "heic-decode": "2.1.0",

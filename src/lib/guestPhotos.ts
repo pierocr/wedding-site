@@ -1,6 +1,7 @@
 export const PHOTO_BUCKET = "wedding-guest-photos";
 export const PHOTO_PREVIEW_BUCKET = "wedding-guest-previews";
 export const VIDEO_PLAYBACK_BUCKET = "wedding-guest-video-playback";
+export const VIDEO_POSTER_BUCKET = "wedding-guest-video-posters";
 export const PHOTO_MAX_BYTES = 100 * 1024 * 1024;
 export const VIDEO_MAX_BYTES = 1024 * 1024 * 1024;
 export const PHOTO_MAX_BATCH = 20;

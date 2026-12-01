@@ -6,7 +6,8 @@ import type { NextConfig } from 'next';
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ['heic-decode'],
+  serverExternalPackages: ['heic-decode', 'ffmpeg-static'],
+  outputFileTracingIncludes: { '/api/fotos/completar': ['./node_modules/ffmpeg-static/ffmpeg'], '/api/cron/video-previews': ['./node_modules/ffmpeg-static/ffmpeg'] },
   allowedDevOrigins: ['192.168.1.20', '192.168.100.88', '192.168.100.94'],
   turbopack: {
     root: projectRoot,
