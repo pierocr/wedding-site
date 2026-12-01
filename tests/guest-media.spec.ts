@@ -111,7 +111,7 @@ test("opens videos with autoplay and navigates between pages", async ({ page }) 
     const url = new URL(route.request().url());
     const id = url.searchParams.get("id");
     const index = Number(url.searchParams.get("pagina"));
-    return route.fulfill({ json: id ? { url: `https://example.com/${id}.mp4`, originalUrl: `https://example.com/original-${id}.mov` } : { videos: [{ id: String(index + 1), created_at: "2026-01-01" }], hasMore: index === 0 } });
+    return route.fulfill({ json: id ? { url: `https://example.com/${id}.mp4` } : { videos: [{ id: String(index + 1), created_at: "2026-01-01" }], hasMore: index === 0 } });
   });
   await page.goto("/fotos/galeria");
   const tile = page.getByRole("button", { name: "Reproducir video 1" });
@@ -124,7 +124,7 @@ test("opens videos with autoplay and navigates between pages", async ({ page }) 
   const video = dialog.locator("video");
   await expect(video).toHaveJSProperty("muted", false);
   await expect(video).toHaveAttribute("src", "https://example.com/1.mp4");
-  await expect(dialog.getByRole("link", { name: "Abrir video original" })).toHaveAttribute("href", "https://example.com/original-1.mov");
+  await expect(dialog.getByRole("link", { name: "Abrir video original" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Video siguiente" }).click();
   await expect(video).toHaveAttribute("src", "https://example.com/2.mp4");
   await expect(video).toHaveJSProperty("muted", false);
@@ -134,6 +134,82 @@ test("opens videos with autoplay and navigates between pages", async ({ page }) 
   await expect(dialog).toHaveCount(0);
   await expect(tile).toBeFocused();
   await expect(tile.locator("video")).toHaveCount(1);
+});
+
+test("does not expose the original when a playback copy is unavailable", async ({ page }) => {
+  await page.route("**/api/fotos/galeria?*", route => route.fulfill({ json: { photos: [], hasMore: false } }));
+  await page.route("**/api/fotos/videos?*", route => {
+    const id = new URL(route.request().url()).searchParams.get("id");
+    return id ? route.fulfill({ status: 404, json: { error: "Este video aún se está preparando para la galería." } }) : route.fulfill({ json: { videos: [{ id: "1", created_at: "2026-01-01" }], hasMore: false } });
+  });
+  await page.goto("/fotos/galeria");
+  await page.getByRole("button", { name: "Reproducir video 1" }).click();
+  const dialog = page.getByRole("dialog", { name: "Videos compartidos" });
+  await expect(dialog.getByRole("alert")).toContainText("Este video aún se está preparando para la galería.");
+  await expect(dialog.locator("video")).toHaveCount(0);
+  await expect(dialog.getByRole("link")).toHaveCount(0);
+});
+
+test("shares a photo link that opens the selected photo directly", async ({ page }) => {
+  const shareId = "e34c5b27-f663-4a45-882e-9c0577b6e962";
+  await page.addInitScript(() => { Object.defineProperty(navigator, "share", { value: undefined }); });
+  await page.route("**/api/fotos/galeria?*", route => {
+    const id = new URL(route.request().url()).searchParams.get("id");
+    const photo = { id: "preview-id", shareId, url: "/gallery/CivilDP-327.webp", createdAt: "2026-01-01", guestName: null };
+    return route.fulfill({ json: id ? { photo } : { photos: [photo], hasMore: false } });
+  });
+  await page.route("**/api/fotos/videos?*", route => route.fulfill({ json: { videos: [], hasMore: false } }));
+  await page.goto("/fotos/galeria");
+  await page.getByRole("button", { name: "Ampliar foto" }).click();
+  await page.getByRole("button", { name: "Compartir foto" }).click();
+  const whatsapp = page.getByRole("link", { name: "Compartir por WhatsApp" });
+  const href = await whatsapp.getAttribute("href");
+  const text = new URL(href!).searchParams.get("text")!;
+  expect(text).toContain(`?foto=${shareId}`);
+  await page.goto(`/fotos/galeria?foto=${shareId}`);
+  await expect(page.getByRole("dialog", { name: "Foto ampliada" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /Foto .* de la galería|Foto compartida/ })).toBeVisible();
+});
+
+test("shares a video link that opens the selected video directly", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const id = "e34c5b27-f663-4a45-882e-9c0577b6e962";
+  await page.addInitScript(() => { Object.defineProperty(navigator, "share", { value: undefined }); });
+  await page.route("**/api/fotos/galeria?*", route => route.fulfill({ json: { photos: [], hasMore: false } }));
+  await page.route("**/api/fotos/videos?*", route => {
+    const videoId = new URL(route.request().url()).searchParams.get("id");
+    return route.fulfill({ json: videoId ? { url: "https://example.com/video.mp4" } : { videos: [{ id, created_at: "2026-01-01" }], hasMore: false } });
+  });
+  await page.goto("/fotos/galeria");
+  await page.getByRole("button", { name: "Reproducir video 1" }).click();
+  await page.getByRole("button", { name: "Compartir video" }).click();
+  const whatsapp = page.getByRole("link", { name: "Compartir por WhatsApp" });
+  const bounds = await whatsapp.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+  const href = await whatsapp.getAttribute("href");
+  expect(new URL(href!).searchParams.get("text")).toContain(`?video=${id}`);
+  await page.goto(`/fotos/galeria?video=${id}`);
+  const dialog = page.getByRole("dialog", { name: "Videos compartidos" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("video")).toHaveAttribute("src", "https://example.com/video.mp4");
+});
+
+test("uses the device share menu for a video", async ({ page }) => {
+  const id = "e34c5b27-f663-4a45-882e-9c0577b6e962";
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: async (data: ShareData) => { (window as unknown as { sharedUrl: string }).sharedUrl = data.url || ""; } });
+  });
+  await page.route("**/api/fotos/galeria?*", route => route.fulfill({ json: { photos: [], hasMore: false } }));
+  await page.route("**/api/fotos/videos?*", route => {
+    const videoId = new URL(route.request().url()).searchParams.get("id");
+    return route.fulfill({ json: videoId ? { url: "https://example.com/video.mp4" } : { videos: [{ id, created_at: "2026-01-01" }], hasMore: false } });
+  });
+  await page.goto("/fotos/galeria");
+  await page.getByRole("button", { name: "Reproducir video 1" }).click();
+  await page.getByRole("button", { name: "Compartir video" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { sharedUrl: string }).sharedUrl)).toContain(`?video=${id}`);
 });
 
 test("offers playback with sound when autoplay is blocked", async ({ page }) => {
@@ -199,7 +275,7 @@ test("keeps portrait and landscape videos inside the viewer on desktop and mobil
       await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).videoWidth)).toBe(index === 0 ? 640 : 360);
       const bounds = await video.boundingBox();
       const heading = await dialog.getByText("Videos compartidos").boundingBox();
-      const footer = await dialog.getByRole("link", { name: "Abrir video original" }).boundingBox();
+      const footer = await dialog.getByText("Usa las flechas para recorrer los videos").boundingBox();
       expect(bounds!.y).toBeGreaterThanOrEqual(heading!.y + heading!.height);
       expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(footer!.y);
       expect(bounds!.x).toBeGreaterThanOrEqual(0);

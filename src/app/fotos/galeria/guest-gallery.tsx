@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { GuestVideos } from "./guest-videos";
+import { ShareMemory } from "./share-memory";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Camera, ChevronLeft, ChevronRight, Heart, Images, Minus, Play, Plus, RefreshCw, X } from "lucide-react";
 
-type Photo = { id: string; url: string; createdAt: string; guestName: string | null };
+type Photo = { id: string; shareId?: string; url: string; createdAt: string; guestName: string | null };
 type PhotoPage = { photos: Photo[]; hasMore: boolean };
 type ViewTransform = { scale: number; x: number; y: number };
 type TouchGesture =
@@ -36,6 +37,8 @@ export function GuestGallery() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [sharedPhoto, setSharedPhoto] = useState<Photo | null>(null);
+  const [sharedPhotoError, setSharedPhotoError] = useState("");
   const lastUrlRefresh = useRef(0);
   const requestSequence = useRef(0);
   const [view, setView] = useState<ViewTransform>(INITIAL_TRANSFORM);
@@ -107,6 +110,17 @@ export function GuestGallery() {
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, []);
 
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("foto");
+    if (!id) return;
+    const controller = new AbortController();
+    fetch(`/api/fotos/galeria?id=${encodeURIComponent(id)}`, { signal: controller.signal, cache: "no-store" })
+      .then(response => { if (!response.ok) throw new Error(); return response.json() as Promise<{ photo: Photo }>; })
+      .then(data => { setSharedPhoto(data.photo); setSelected(data.photo.id); })
+      .catch(() => { if (!controller.signal.aborted) setSharedPhotoError("No encontramos la foto compartida o no está disponible."); });
+    return () => controller.abort();
+  }, []);
+
   const updateView = useCallback((scale: number, x = 0, y = 0) => {
     const nextScale = Math.min(4, Math.max(1, scale));
     const image = imageRef.current;
@@ -121,10 +135,13 @@ export function GuestGallery() {
     touchGesture.current = null;
     updateView(1);
     setSelected(null);
+    setSharedPhoto(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("foto")) { url.searchParams.delete("foto"); window.history.replaceState(window.history.state, "", url); }
   }, [updateView]);
 
   const activeIndex = photos.findIndex(photo => photo.id === selected);
-  const activePhoto = activeIndex >= 0 ? photos[activeIndex] : undefined;
+  const activePhoto = activeIndex >= 0 ? photos[activeIndex] : sharedPhoto?.id === selected ? sharedPhoto : undefined;
   const navigate = useCallback((direction: -1 | 1) => {
     if (!selected || loadingMore) return;
     const index = photos.findIndex(photo => photo.id === selected);
@@ -201,6 +218,7 @@ export function GuestGallery() {
           });
         }} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[#bdd0ba] bg-[#edf4ea] px-3 text-xs font-semibold text-[#365741] no-underline transition hover:border-[#8cae8c] hover:bg-[#e2efdf] hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#365741]"><Play size={14} fill="currentColor" aria-hidden="true" /> Ir a los videos</a>
       </div>
+      {sharedPhotoError && <p role="alert" className="mb-4 rounded-xl bg-[#f4ece2] p-4 text-sm text-[#7d6249]">{sharedPhotoError}</p>}
       {error && <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f4ece2] p-4 text-sm text-[#7d6249]"><span>{error}</span><button type="button" onClick={() => void load(pages)} className="inline-flex items-center gap-2 font-semibold"><RefreshCw size={15} /> Reintentar</button></div>}
       {loading ? <div className="py-20 text-center text-sm text-[#879588]">Cargando recuerdos...</div> : photos.length === 0 && !hasMore && !error ? <div className="rounded-2xl border border-dashed border-[#cbd9c8] bg-white/60 px-6 py-20 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#edf3ea] text-[#78917a]"><Images size={25} /></span><h2 className="mt-5 !font-serif text-2xl font-normal">Aquí empieza nuestro álbum</h2><p className="mt-2 text-sm text-[#829083]">Las fotos que compartan aparecerán aquí; los videos se muestran más abajo.</p><Link href="/fotos" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#365741] underline underline-offset-4">Compartir la primera foto <ArrowUpRight size={14} /></Link></div> : <div className="columns-3 gap-2 sm:gap-4 md:columns-4 lg:columns-5 xl:columns-6">{photos.map(photo => <PhotoTile key={photo.id} photo={photo} onOpen={() => setSelected(photo.id)} />)}</div>}
       {!loading && (photos.length > 0 || hasMore) && <div ref={loadMoreRef} className="mt-8 text-center"><p className="mb-3 text-xs text-[#718072]" aria-live="polite">{photos.length.toLocaleString("es-CL")} {photos.length === 1 ? "foto mostrada" : "fotos mostradas"} · {!hasMore ? "0 por mostrar" : counts && counts.galleryPhotos > photos.length ? `${(counts.galleryPhotos - photos.length).toLocaleString("es-CL")} por mostrar` : "quedan más por mostrar"}</p>{hasMore && <button type="button" disabled={loadingMore || !!error} onClick={loadMore} className="rounded-xl border border-[#c9d5c7] px-6 py-3 text-sm font-semibold text-[#365741] hover:bg-white disabled:opacity-50">{loadingMore ? "Cargando..." : "Ver más recuerdos"}</button>}</div>}
@@ -248,15 +266,16 @@ export function GuestGallery() {
       }}
       onTouchCancel={() => { touchGesture.current = null; }}
     >
+      {activePhoto.shareId && <div className="absolute right-20 top-4 z-20"><ShareMemory key={activePhoto.shareId} type="foto" id={activePhoto.shareId} /></div>}
       <button type="button" autoFocus aria-label="Cerrar foto" onClick={closeViewer} className="absolute right-4 top-4 z-10 rounded-full bg-white/15 p-3 text-white hover:bg-white/25"><X size={22} /></button>
-      <button type="button" aria-label="Foto anterior" onClick={() => navigate(-1)} disabled={activeIndex === 0 || loadingMore} className="absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white hover:bg-black/65 disabled:opacity-25 sm:left-6"><ChevronLeft size={23} /></button>
+      <button type="button" aria-label="Foto anterior" onClick={() => navigate(-1)} disabled={activeIndex <= 0 || loadingMore} className="absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white hover:bg-black/65 disabled:opacity-25 sm:left-6"><ChevronLeft size={23} /></button>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img ref={imageRef} src={activePhoto.url} alt={`Foto ${activeIndex + 1} de la galería`} draggable={false} onDoubleClick={() => updateView(viewRef.current.scale > 1 ? 1 : 2)} className="pointer-events-auto max-h-[82vh] max-w-full select-none object-contain" style={{ transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})` }} />
-      <button type="button" aria-label="Foto siguiente" onClick={() => navigate(1)} disabled={loadingMore || (activeIndex === photos.length - 1 && !hasMore)} className="absolute right-3 top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white hover:bg-black/65 disabled:opacity-25 sm:right-6"><ChevronRight size={23} /></button>
+      <img ref={imageRef} src={activePhoto.url} alt={activeIndex >= 0 ? `Foto ${activeIndex + 1} de la galería` : "Foto compartida de la galería"} draggable={false} onDoubleClick={() => updateView(viewRef.current.scale > 1 ? 1 : 2)} className="pointer-events-auto max-h-[82vh] max-w-full select-none object-contain" style={{ transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})` }} />
+      <button type="button" aria-label="Foto siguiente" onClick={() => navigate(1)} disabled={loadingMore || activeIndex < 0 || (activeIndex === photos.length - 1 && !hasMore)} className="absolute right-3 top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white hover:bg-black/65 disabled:opacity-25 sm:right-6"><ChevronRight size={23} /></button>
       {activePhoto.guestName && <p className="absolute bottom-24 left-5 right-5 text-center text-sm text-white drop-shadow-md"><span className="inline-block max-w-full break-words rounded-full bg-black/55 px-4 py-2">Compartida por {activePhoto.guestName}</span></p>}
       <div className="absolute bottom-5 flex items-center gap-2 rounded-full bg-black/55 px-2 py-1.5 text-white">
         <button type="button" aria-label="Alejar foto" disabled={view.scale <= 1} onClick={() => updateView(view.scale - 0.5, view.x, view.y)} className="rounded-full p-2 hover:bg-white/15 disabled:opacity-35"><Minus size={19} /></button>
-        <span aria-live="polite" className="min-w-16 text-center text-xs tabular-nums">{view.scale > 1 ? `${Math.round(view.scale * 100)}%` : loadingMore ? "Cargando..." : `${activeIndex + 1} / ${photos.length}${hasMore ? "+" : ""}`}</span>
+        <span aria-live="polite" className="min-w-16 text-center text-xs tabular-nums">{view.scale > 1 ? `${Math.round(view.scale * 100)}%` : loadingMore ? "Cargando..." : activeIndex < 0 ? "Compartida" : `${activeIndex + 1} / ${photos.length}${hasMore ? "+" : ""}`}</span>
         <button type="button" aria-label="Acercar foto" disabled={view.scale >= 4} onClick={() => updateView(view.scale + 0.5, view.x, view.y)} className="rounded-full p-2 hover:bg-white/15 disabled:opacity-35"><Plus size={19} /></button>
       </div>
     </div>}

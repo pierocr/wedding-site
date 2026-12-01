@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, LoaderCircle, Play, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { ShareMemory } from "./share-memory";
 
 type Video = { id: string; created_at: string };
 
@@ -71,7 +72,7 @@ export function GuestVideos() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [media, setMedia] = useState<{ id: string; url: string; originalUrl: string } | null>(null);
+  const [media, setMedia] = useState<{ id: string; url: string } | null>(null);
   const [videoError, setVideoError] = useState("");
   const [pendingNext, setPendingNext] = useState<string | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -112,6 +113,12 @@ export function GuestVideos() {
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 30000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, []);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("video");
+    if (!id) return;
+    const timer = window.setTimeout(() => setSelected(id), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   const activeIndex = videos.findIndex(video => video.id === selected);
   const navigate = useCallback((direction: -1 | 1) => {
     if (activeIndex < 0 || pendingNext) return;
@@ -136,9 +143,13 @@ export function GuestVideos() {
     if (!selected) return;
     const controller = new AbortController();
     fetch(`/api/fotos/videos?id=${encodeURIComponent(selected)}`, { signal: controller.signal, cache: "no-store" })
-      .then(response => { if (!response.ok) throw new Error(); return response.json() as Promise<{ url: string; originalUrl?: string }>; })
-      .then(data => { setMedia({ id: selected, url: data.url, originalUrl: data.originalUrl || data.url }); setVideoError(""); })
-      .catch(() => { if (!controller.signal.aborted) setVideoError("No pudimos abrir este video. Inténtalo nuevamente."); });
+      .then(response => {
+        if (response.status === 404) throw new Error("Este video aún se está preparando para la galería.");
+        if (!response.ok) throw new Error("No pudimos abrir este video. Inténtalo nuevamente.");
+        return response.json() as Promise<{ url: string }>;
+      })
+      .then(data => { setMedia({ id: selected, url: data.url }); setVideoError(""); })
+      .catch(error => { if (!controller.signal.aborted) setVideoError(error instanceof Error ? error.message : "No pudimos abrir este video. Inténtalo nuevamente."); });
     return () => controller.abort();
   }, [selected]);
 
@@ -152,6 +163,8 @@ export function GuestVideos() {
     setPendingNext(null);
     setMedia(null);
     setVideoError("");
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("video")) { url.searchParams.delete("video"); window.history.replaceState(window.history.state, "", url); }
   }
   return <section className="mt-10" aria-label="Videos compartidos">
     <h2 className="!font-serif text-2xl font-normal text-[#365741]">Videos compartidos</h2>
@@ -184,18 +197,17 @@ export function GuestVideos() {
           className="fixed inset-0 z-[61] flex h-[100dvh] flex-col overflow-hidden bg-[#101a14] text-white outline-none"
         >
           <div className="flex shrink-0 items-center justify-between gap-4 px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))] sm:px-8">
-            <div><Dialog.Title className="font-serif text-xl sm:text-2xl">Videos compartidos</Dialog.Title><p className="mt-1 text-xs text-white/65" aria-live="polite">{activeIndex >= 0 ? `${activeIndex + 1} / ${videos.length}${more ? "+" : ""}` : "Cargando..."}</p></div>
-            <Dialog.Close aria-label="Cerrar video" className="rounded-full bg-white/10 p-3 transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><X size={22} /></Dialog.Close>
+            <div><Dialog.Title className="font-serif text-xl sm:text-2xl">Videos compartidos</Dialog.Title><p className="mt-1 text-xs text-white/65" aria-live="polite">{activeIndex >= 0 ? `${activeIndex + 1} / ${videos.length}${more ? "+" : ""}` : "Video compartido"}</p></div>
+            <div className="flex items-center gap-2">{selected && <ShareMemory key={selected} type="video" id={selected} />}<Dialog.Close aria-label="Cerrar video" className="rounded-full bg-white/10 p-3 transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"><X size={22} /></Dialog.Close></div>
           </div>
           <div className="relative flex min-h-0 flex-1 basis-0 items-center justify-center px-3 sm:px-20">
-            {media?.id === selected ? <VideoPlayer key={selected} url={media.url} onError={() => setVideoError("Este video no se puede reproducir aquí. Puedes abrir el archivo original.")} /> : videoError ? <p role="alert" className="text-center text-sm text-white/80">{videoError}</p> : <p role="status" className="flex items-center gap-2 text-sm text-white/80"><LoaderCircle className="animate-spin" size={18} /> Cargando video...</p>}
+            {media?.id === selected ? <VideoPlayer key={selected} url={media.url} onError={() => setVideoError("Este video no se puede reproducir aquí. Inténtalo nuevamente.")} /> : videoError ? <p role="alert" className="text-center text-sm text-white/80">{videoError}</p> : <p role="status" className="flex items-center gap-2 text-sm text-white/80"><LoaderCircle className="animate-spin" size={18} /> Cargando video...</p>}
             <button type="button" aria-label="Video anterior" onClick={() => navigate(-1)} disabled={activeIndex <= 0 || !!pendingNext} className="absolute left-2 rounded-full bg-black/60 p-2.5 text-white transition hover:bg-black/80 disabled:opacity-25 sm:left-6"><ChevronLeft size={24} /></button>
-            <button type="button" aria-label="Video siguiente" onClick={() => navigate(1)} disabled={!!pendingNext || (activeIndex === videos.length - 1 && !more)} className="absolute right-2 rounded-full bg-black/60 p-2.5 text-white transition hover:bg-black/80 disabled:opacity-25 sm:right-6"><ChevronRight size={24} /></button>
+            <button type="button" aria-label="Video siguiente" onClick={() => navigate(1)} disabled={!!pendingNext || activeIndex < 0 || (activeIndex === videos.length - 1 && !more)} className="absolute right-2 rounded-full bg-black/60 p-2.5 text-white transition hover:bg-black/80 disabled:opacity-25 sm:right-6"><ChevronRight size={24} /></button>
           </div>
           <div className="shrink-0 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 text-center">
             {pendingNext ? <p role="status" className="text-xs text-white/70">Cargando más videos...</p> : <p className="text-xs text-white/70">Usa las flechas para recorrer los videos</p>}
             {videoError && media?.id === selected && <p role="alert" className="mt-2 text-sm text-white/80">{videoError}</p>}
-            {media?.id === selected && <a href={media.originalUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs text-white/70 underline underline-offset-4 hover:text-white">Abrir video original</a>}
           </div>
         </Dialog.Content>
       </Dialog.Portal>
