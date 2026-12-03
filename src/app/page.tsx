@@ -656,7 +656,7 @@ const HERO_IMAGES = ["/hero/1.webp"];
 // Estas fotos deben exportarse manualmente como WebP/AVIF (<200KB) antes de cada despliegue para sostener un LCP rápido.
 
 // === HERO (versión centrada, sin solaparse y sin altura excesiva en desktop) ===
-const Hero = ({ onNavigate }: { onNavigate: (event: React.MouseEvent<HTMLAnchorElement>, href: string) => void }) => {
+const Hero = () => {
   const [idx, setIdx] = React.useState(0);
 
   React.useEffect(() => {
@@ -666,28 +666,6 @@ const Hero = ({ onNavigate }: { onNavigate: (event: React.MouseEvent<HTMLAnchorE
     );
     return () => clearInterval(t);
   }, []);
-
-  const giftButton = (
-    <Button
-      asChild
-      className="h-12 w-full rounded-xl bg-[#315640] px-5 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(20,35,25,0.22)] hover:bg-[#284835]"
-    >
-      <a
-        href="#regalo"
-        className="text-center no-underline hover:no-underline"
-        onClick={(event) => {
-          trackEvent("gift_info_click", {
-            location: "hero",
-            destination: "#regalo",
-          });
-          onNavigate(event, "#regalo");
-        }}
-      >
-        <Gift className="h-4 w-4" />
-        Haz tu regalo
-      </a>
-    </Button>
-  );
 
   return (
     <section className="relative isolate">
@@ -760,15 +738,13 @@ const Hero = ({ onNavigate }: { onNavigate: (event: React.MouseEvent<HTMLAnchorE
         variants={REVEAL_UP}
       >
         <div className="mx-auto flex max-w-64 flex-col gap-2.5 sm:max-w-none sm:flex-row sm:gap-3">
-          <div className="w-full sm:flex-1">
-            <LockedOverlay
-              isLocked={!FEATURE_FLAGS.eventDetailsVisible}
-              title="Próximamente"
-              description="La fecha y hora exactas se revelarán pronto"
-            >
-              {giftButton}
-            </LockedOverlay>
-          </div>
+          <Link
+            href="/fotos/galeria"
+            className="group inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#315640] px-4 py-3 text-center text-sm font-semibold text-white shadow-[0_8px_24px_rgba(20,35,25,0.22)] transition hover:bg-[#284835] hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:flex-1"
+          >
+            <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Ver fotos y videos
+          </Link>
           <Link
             href="/fotos"
             className="group inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/70 bg-[#f8f6f0] px-4 py-3 text-center text-sm font-semibold text-[#315640] shadow-[0_8px_24px_rgba(20,35,25,0.22)] transition hover:bg-white hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:flex-1"
@@ -1145,7 +1121,7 @@ export default function WeddingSite() {
       <PlaylistMusicPlayer tracks={PLAYLIST} />
       {/* <MiniCountdownBar />   <= countdown fuera del Hero */}
       <div id="inicio">
-        <Hero onNavigate={handleNavigate} />
+        <Hero />
       </div>
 
       <Section id="agenda" title="Agenda" icon={Calendar} animation="up">
