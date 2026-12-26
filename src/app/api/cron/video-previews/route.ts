@@ -28,7 +28,9 @@ export async function GET(request: Request) {
     }
     const stale = new Date(Date.now() - 10 * 60_000).toISOString();
     for (let offset = 0;; offset += 100) {
+      // One job per run: rotate retries so a broken upload cannot block newer videos.
       const page = await admin.from("wedding_guest_photos").select("id,preview_status,preview_attempted_at").like("content_type", "video/%").not("completed_at", "is", null)
+        .order("preview_attempted_at", { ascending: true, nullsFirst: true })
         .order("created_at", { ascending: true }).order("id", { ascending: true }).range(offset, offset + 99);
       if (page.error) throw page.error;
       const pending = page.data.find(video => {
