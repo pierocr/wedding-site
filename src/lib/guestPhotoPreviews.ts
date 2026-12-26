@@ -7,7 +7,7 @@ import { PHOTO_BUCKET, PHOTO_MAX_BYTES, PHOTO_PREVIEW_BUCKET } from "@/lib/guest
 const MAX_PIXELS = 64_000_000;
 const MAX_JPEG_PIXELS = 220_000_000;
 
-async function renderPreview(input: Buffer, path: string) {
+export async function renderPreview(input: Buffer, path: string) {
   let pipeline: ReturnType<typeof sharp>;
   if (/\.(heic|heif)$/i.test(path)) {
     const { default: decode } = await import("heic-decode");

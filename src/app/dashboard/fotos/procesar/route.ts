@@ -1,26 +1,47 @@
+import { isDashboardOrigin } from "../sameOrigin";
 import { hasDashboardAccess } from "@/lib/dashboardAccess";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { createGuestPhotoPreview } from "@/lib/guestPhotoPreviews";
+import { createGuestVideoPreview } from "@/lib/guestVideoPreviews";
+import { getMediaInventory } from "../inventory";
+import { needsPreview } from "../media";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
-  if (!await hasDashboardAccess()) return Response.json({ error: "No autorizado." }, { status: 401 });
-  const origin = request.headers.get("origin");
-  if (origin) {
-    try { if (new URL(origin).host !== request.headers.get("host")) return Response.json({ error: "Solicitud no permitida." }, { status: 403 }); }
-    catch { return Response.json({ error: "Solicitud no permitida." }, { status: 403 }); }
+  if (!(await hasDashboardAccess())) return Response.json({ error: "No autorizado." }, { status: 401 });
+  if (!isDashboardOrigin(request)) return Response.json({ error: "Solicitud no permitida." }, { status: 403 });
+  try {
+    const items = (await getMediaInventory()).filter((item) => needsPreview(item) && !item.processing);
+    const video = items.find((item) => item.video);
+    const batch = video ? [video] : items.slice(0, 5);
+    const admin = getSupabaseAdmin();
+    let completed = 0;
+    for (const item of batch) {
+      if (!item.video || !item.playback) {
+        // A missing derivative can leave the old status at ready.
+        const reset = await admin
+          .from("wedding_guest_photos")
+          .update({ preview_status: "pending" })
+          .eq("id", item.id)
+          .eq("preview_status", "ready");
+        if (reset.error) throw reset.error;
+      }
+      if (item.video) {
+        if (await createGuestVideoPreview(item.id)) completed++;
+      } else {
+        const { data } = await admin
+          .from("wedding_guest_photos")
+          .select("object_path")
+          .eq("id", item.id)
+          .not("completed_at", "is", null)
+          .maybeSingle();
+        if (data && (await createGuestPhotoPreview(item.id, data.object_path))) completed++;
+      }
+    }
+    return Response.json({ processed: batch.length, completed });
+  } catch {
+    return Response.json({ error: "No pudimos preparar las vistas previas." }, { status: 503 });
   }
-  const admin = getSupabaseAdmin();
-  const stale = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  const { data, error } = await admin.from("wedding_guest_photos")
-    .select("id,object_path")
-    .like("content_type", "image/%")
-    .or(`preview_status.in.(pending,failed),and(preview_status.eq.processing,preview_attempted_at.lt.${stale})`)
-    .order("preview_attempted_at", { ascending: true, nullsFirst: true }).limit(5);
-  if (error) return Response.json({ error: "No pudimos buscar fotos pendientes." }, { status: 503 });
-  let completed = 0;
-  for (const item of data ?? []) if (await createGuestPhotoPreview(item.id, item.object_path)) completed++;
-  return Response.json({ processed: data?.length ?? 0, completed });
 }
